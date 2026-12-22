@@ -27,7 +27,26 @@ just dev
 
 Use **Open repository…** to select a working tree. Run `just check` for TypeScript checks, `just test` for Git integration tests, and `just build` to create a local app bundle under `build/`.
 
-On Apple Silicon, `just package-mac` builds a local disk image at `artifacts/macos-arm64-Platypus.dmg`. It contains a runnable app bundle that you can copy out of the disk image. This build requires no Apple Developer ID.
+## Install with Homebrew
+
+On Apple Silicon macOS, build the cask from this checkout and install it with Homebrew:
+
+```sh
+just setup
+just package-homebrew
+brew tap lesliesrussell/platypus-local "$PWD/artifacts/homebrew/tap"
+brew trust --cask lesliesrussell/platypus-local/platypus
+brew install --cask lesliesrussell/platypus-local/platypus
+```
+
+Open **Platypus** from Applications. To install a new build from this checkout, run `just package-homebrew`, then:
+
+```sh
+git -C "$(brew --repo lesliesrussell/platypus-local)" pull --ff-only
+brew reinstall --cask lesliesrussell/platypus-local/platypus
+```
+
+Run `brew uninstall --cask platypus` to remove the app. The local build requires no Apple Developer ID.
 
 Use **Worktrees** to create a linked checkout on a new branch or remove an inactive linked checkout. Git protects worktrees with local changes, and removal keeps the branch.
 

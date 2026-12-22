@@ -23,9 +23,10 @@ dev:
 build:
     bun run build
 
-# Create a local Apple Silicon disk image on an Apple Silicon Mac.
-package-mac:
+# Build the local Homebrew cask and app archive on an Apple Silicon Mac.
+package-homebrew:
     bunx electrobun build --env=stable
+    bun scripts/package-homebrew.ts
 
 test:
     bun test
