@@ -1,4 +1,4 @@
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import config from "../electrobun.config";
@@ -12,6 +12,26 @@ if (!await Bun.file(resolve(app, "Contents/Resources/app/views/workspace/index.h
   throw new Error("Build the expanded macOS app before packaging it for Homebrew.");
 }
 
+function run(command: string[], failure: string) {
+  const result = Bun.spawnSync(command, { stdout: "inherit", stderr: "inherit" });
+  if (result.exitCode !== 0) throw new Error(failure);
+}
+
+// Sign nested code first. Electrobun may modify bundled executables during
+// packaging, and a linker signature alone does not seal the app resources.
+const executables = resolve(app, "Contents/MacOS");
+for (const entry of await readdir(executables, { withFileTypes: true })) {
+  if (entry.isFile() && entry.name !== "launcher") {
+    const binary = resolve(executables, entry.name);
+    run(["codesign", "--force", "--preserve-metadata=entitlements", "--sign", "-", binary],
+      `Could not sign the bundled ${entry.name}.`);
+  }
+}
+run(["codesign", "--force", "--sign", "-", resolve(app, "Contents/Resources/uninstall")],
+  "Could not sign the bundled uninstaller.");
+run(["codesign", "--force", "--sign", "-", app], "Could not sign the local macOS app bundle.");
+run(["codesign", "--verify", "--deep", "--strict", app], "The macOS app bundle failed signature verification.");
+
 const output = resolve("artifacts/homebrew");
 await mkdir(output, { recursive: true });
 
@@ -23,11 +43,7 @@ function git(directory: string, ...args: string[]) {
 
 const temporary = resolve(output, `platypus-${crypto.randomUUID()}.zip`);
 try {
-  const archive = Bun.spawnSync(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, temporary], {
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (archive.exitCode !== 0) throw new Error("Could not archive the macOS app.");
+  run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, temporary], "Could not archive the macOS app.");
 
   const checksum = new Bun.CryptoHasher("sha256");
   for await (const chunk of Bun.file(temporary).stream()) checksum.update(chunk);
