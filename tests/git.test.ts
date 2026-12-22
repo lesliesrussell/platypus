@@ -598,3 +598,82 @@ test.skipIf(!lfsInstalled)("tracks and transfers real LFS objects through a disp
   await tree.lfs("untrack", "*.asset");
   expect(await Bun.file(join(root, ".gitattributes")).text()).not.toContain("*.asset");
 });
+
+test("rewrites the root and rewords a merge while retaining both parents", async () => {
+  const { root, tree } = await fixture();
+  await Bun.write(join(root, "root.txt"), "root\n");
+  git(root, "add", "root.txt");
+  git(root, "commit", "-m", "Root");
+  const oldRoot = git(root, "rev-parse", "HEAD");
+  git(root, "switch", "-c", "side");
+  await Bun.write(join(root, "side.txt"), "side\n");
+  git(root, "add", "side.txt");
+  git(root, "commit", "-m", "Side");
+  git(root, "switch", "main");
+  await Bun.write(join(root, "main.txt"), "main\n");
+  git(root, "add", "main.txt");
+  git(root, "commit", "-m", "Main");
+  git(root, "merge", "--no-ff", "--no-edit", "side");
+  const files = git(root, "ls-tree", "HEAD");
+  const plan = await tree.rewritePlan(3);
+  expect(plan.base).toBeNull();
+  expect(plan.steps.map(step => step.merge)).toEqual([false, false, true]);
+  await tree.rewrite({ ...plan, steps: plan.steps.map(step => step.id === oldRoot || step.merge
+    ? { ...step, action: "reword", message: step.merge ? "New merge" : "New root" } : step) });
+  expect(git(root, "log", "--first-parent", "--format=%s")).toBe("New merge\nMain\nNew root");
+  expect(git(root, "show", "-s", "--format=%P", "HEAD").split(" ")).toHaveLength(2);
+  expect(git(root, "ls-tree", "HEAD")).toBe(files);
+});
+
+test("monitors unresolved files in a linked worktree and upstream predictions for local branches", async () => {
+  const { root, tree } = await fixture();
+  const file = "conflict.txt";
+  await Bun.write(join(root, file), "base\n");
+  git(root, "add", file);
+  git(root, "commit", "-m", "Base");
+  git(root, "switch", "-c", "incoming");
+  await Bun.write(join(root, file), "incoming\n");
+  git(root, "commit", "-am", "Incoming");
+  git(root, "switch", "main");
+  const linked = await tree.createWorktree(root, "linked", "topic");
+  git(root, "branch", "--set-upstream-to=incoming", "topic");
+  await Bun.write(join(linked.info.path, file), "topic\n");
+  git(linked.info.path, "commit", "-am", "Topic");
+  await linked.mergeBranch("incoming");
+  const result = await tree.conflictMonitor();
+  expect(result.unavailable).toBe(0);
+  expect(result.alerts).toContainEqual({ branch: "topic", worktree: linked.info.path, paths: [file] });
+  expect(result.alerts).toContainEqual({ branch: "topic", upstream: "incoming", paths: [file] });
+  await linked.abortMerge();
+  await linked.mergeBranch("incoming");
+  await linked.resolve(file, "ours");
+  await linked.commit("Merge incoming");
+  expect((await tree.conflictMonitor()).alerts).toEqual([]);
+});
+
+test("resumes a release finish after resolving conflicts and tags the primary merge", async () => {
+  const { root, tree } = await fixture();
+  const file = join(root, "version.txt");
+  await Bun.write(file, "base\n");
+  git(root, "add", "version.txt");
+  git(root, "commit", "-m", "Base");
+  await tree.createBranch("develop");
+  await Bun.write(file, "development\n");
+  git(root, "commit", "-am", "Develop version");
+  await tree.startFlowBranch("release", "1.0", "main");
+  await Bun.write(file, "release\n");
+  git(root, "commit", "-am", "Release version");
+  const plan = await tree.startFlowFinish({ primary: "main", secondary: "develop", tag: "v1.0" });
+  expect(plan.targets.map(target => target.branch)).toEqual(["main", "develop"]);
+  const first = await tree.advanceFlowFinish();
+  expect(first.plan?.targets[0].merged).toBe(first.snapshot.head!);
+  expect((await tree.advanceFlowFinish()).snapshot.merging).toBe(true);
+  const reopened = await WorkingTree.open(root);
+  expect(await reopened.flowFinish()).toEqual(first.plan);
+  await reopened.resolve("version.txt", "theirs");
+  await reopened.commit("Merge release into develop");
+  expect((await reopened.advanceFlowFinish()).plan?.targets.every(target => target.merged)).toBe(true);
+  expect((await reopened.advanceFlowFinish()).plan).toBeNull();
+  expect(git(root, "rev-parse", "v1.0^{commit}")).toBe(first.snapshot.head!);
+  expect(git(root, "cat-file", "-t", "v1.0")).toBe("tag");
+});

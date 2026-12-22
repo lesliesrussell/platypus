@@ -27,10 +27,18 @@ export type RemoteAction = "fetch" | "pull" | "push" | "publish" | "merge-upstre
 export type DiffPreview = { text: string; hunkCount: number; version: string | null };
 export type Stash = { id: string; label: string; subject: string };
 export type ConflictText = { text: string; version: string };
-export type RewriteStep = { id: string; subject: string; action: "pick" | "reword" | "squash" | "fixup"; message?: string };
-export type RewritePlan = { branch: string; head: string; base: string; steps: RewriteStep[] };
+export type RewriteStep = { id: string; subject: string; merge: boolean; action: "pick" | "reword" | "squash" | "fixup"; message?: string };
+export type RewritePlan = { branch: string; head: string; base: string | null; steps: RewriteStep[] };
 export type ComparisonRef = { ref: string; label: string };
 export type Comparison = { base: string; head: string; target: string; files: Change[]; ahead: number; behind: number };
+export type ConflictAlert = { branch: string; worktree?: string; upstream?: string; paths: string[] };
+export type ConflictMonitor = { alerts: ConflictAlert[]; unavailable: number };
+export type FlowFinishRequest = { primary: string; secondary?: string; tag?: string };
+export type FlowFinishPlan = {
+  source: string; sourceId: string; targets: { branch: string; original: string; merged?: string }[];
+  tag?: string;
+};
+export type FlowFinishResult = { plan: FlowFinishPlan | null; snapshot: Snapshot };
 type Request<P, R> = { params: P; response: R };
 type Repo = { id: string };
 
@@ -62,11 +70,16 @@ export type AppRPC = {
       comparisonDiff: Request<Repo & { base: string; head: string; file: Change }, string>;
       mergePreview: Request<Repo & { head: string; target: string }, { conflicted: boolean; paths: string[] }>;
       upstreamPreview: Request<Repo & { head: string }, { conflicted: boolean; paths: string[] }>;
+      conflictMonitor: Request<Repo, ConflictMonitor>;
       findFiles: Request<Repo & { head: string; query: string }, string[]>;
       fileView: Request<Repo & { head: string; path: string; mode: "history" | "blame" }, string>;
       lfs: Request<Repo & { action: "status" | "install" | "track" | "untrack" | "pull"; pattern?: string }, string>;
       startFlowBranch: Request<Repo & { kind: "feature" | "release" | "hotfix"; name: string; base: string }, Snapshot>;
       mergeFlowBranch: Request<Repo & { branch: string; target: string }, Snapshot>;
+      flowFinish: Request<Repo, FlowFinishPlan | null>;
+      startFlowFinish: Request<Repo & FlowFinishRequest, FlowFinishPlan>;
+      advanceFlowFinish: Request<Repo, FlowFinishResult>;
+      cancelFlowFinish: Request<Repo, void>;
       mergeBranch: Request<Repo & { branch: string }, Snapshot>;
       abortMerge: Request<Repo, Snapshot>;
       rebase: Request<Repo & { ref: string; branch: string; head: string; target: string }, Snapshot>;

@@ -32,7 +32,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #branch { color: var(--mint); font: 12px ui-monospace, monospace; }
 #open, #refresh { white-space: nowrap; }
 #notice { padding: 10px 18px; background: #482628; color: #ffd1cd; white-space: pre-wrap; overflow: auto; max-height: 25vh; }
-#upstream-warning { padding: 8px 18px; background: #312d23; color: #f1cf88; overflow-wrap: anywhere; }
+#upstream-warning, #flow-progress { padding: 8px 18px; background: #312d23; color: #f1cf88; overflow-wrap: anywhere; }
+#flow-release-fields { display: grid; gap: 8px; }
+#flow-finish-plan { padding: 12px 14px; border-top: 1px solid var(--line); }
+.conflict-monitor-item { padding: 12px 14px; border-top: 1px solid var(--line); }
+.conflict-monitor-item pre { white-space: pre-wrap; }
 #welcome { flex: 1; display: grid; place-items: center; padding: 30px; }
 .welcome-content { display: grid; justify-items: center; text-align: center; }
 .mark.large { width: 66px; height: 66px; border-radius: 20px; font-size: 30px; }

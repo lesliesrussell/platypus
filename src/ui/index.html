@@ -21,7 +21,13 @@
     <button id="open">Open repository…</button>
   </header>
   <div id="notice" role="alert" hidden></div>
-  <div id="upstream-warning" role="status" hidden></div>
+  <div id="upstream-warning" hidden><span id="conflict-summary" role="status"></span> <button id="show-conflict-monitor" class="secondary">View conflicts</button></div>
+  <div id="flow-progress" hidden><span id="flow-progress-text" role="status"></span> <button id="open-flow-finish" class="secondary">View Gitflow finish</button></div>
+  <dialog id="conflict-monitor-dialog" aria-labelledby="conflict-monitor-title">
+    <header><h2 id="conflict-monitor-title">Repository conflicts</h2><button id="close-conflict-monitor" class="secondary">Close</button></header>
+    <div id="conflict-monitor-error" class="dialog-error" role="alert" hidden></div>
+    <div id="conflict-monitor-list"></div>
+  </dialog>
   <main id="welcome">
     <div class="welcome-content">
       <span class="mark large" aria-hidden="true">P</span>
@@ -235,7 +241,7 @@
     </form>
     <form id="rewrite-form">
       <label for="rewrite-count">Interactive rebase · recent commits</label>
-      <input id="rewrite-count" type="number" min="2" max="100" value="2" required>
+      <input id="rewrite-count" type="number" min="1" max="100" value="2" required>
       <button id="load-rewrite" type="button" class="secondary">Load commits</button>
       <div id="rewrite-plan" hidden>
         <ol id="rewrite-steps"></ol>
@@ -253,10 +259,25 @@
       <button type="submit" class="secondary">Create and switch</button>
     </form>
     <form id="flow-merge-form" hidden>
-      <label for="flow-target">Merge current Gitflow branch into</label>
+      <label for="flow-target">Finish Gitflow branch · primary target</label>
       <select id="flow-target" required></select>
-      <button type="submit" class="secondary">Switch to target and merge</button>
+      <div id="flow-release-fields" hidden>
+        <label for="flow-secondary">Second target</label>
+        <select id="flow-secondary"></select>
+        <label for="flow-tag">Release tag for the primary merge</label>
+        <input id="flow-tag" placeholder="v1.2.0">
+      </div>
+      <button type="submit" class="secondary">Review finish plan</button>
     </form>
+    <section id="flow-finish-plan" hidden>
+      <h3>Gitflow finish plan</h3>
+      <ol id="flow-finish-steps"></ol>
+      <p id="flow-finish-hint"></p>
+      <div class="sync-actions">
+        <button id="advance-flow-finish">Run next step</button>
+        <button id="cancel-flow-finish" class="secondary">Clear plan</button>
+      </div>
+    </section>
     <form id="delete-branch">
       <label for="delete-branch-name">Merged branch to delete</label>
       <select id="delete-branch-name" required></select>

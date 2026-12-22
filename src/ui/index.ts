@@ -1,5 +1,5 @@
 import { Electroview } from "electrobun/view";
-import type { AppRPC, Change, Commit, Comparison, DiffPreview, HistoryFilter, OperationControl, RecentRepository, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot } from "../shared";
+import type { AppRPC, Change, Commit, Comparison, ConflictMonitor, DiffPreview, FlowFinishPlan, HistoryFilter, OperationControl, RecentRepository, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot } from "../shared";
 import { drawGraph } from "./graph";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,8 +28,10 @@ const syncError = element("sync-error");
 const syncStatus = element("sync-status");
 const remotePicker = element<HTMLSelectElement>("remote-picker");
 const branchDialog = element<HTMLDialogElement>("branch-dialog");
+const monitorDialog = element<HTMLDialogElement>("conflict-monitor-dialog");
 const rewriteForm = element<HTMLFormElement>("rewrite-form");
 let rewritePlan: RewritePlan | null = null;
+let flowFinishPlan: FlowFinishPlan | null = null;
 const branchError = element("branch-error");
 const mergeTarget = element<HTMLSelectElement>("merge-target");
 const resolutionDialog = element<HTMLDialogElement>("resolution-dialog");
@@ -58,6 +60,7 @@ let compared: { ref: string; label: string; head: string; target: string } | nul
 const mainline = element<HTMLSelectElement>("mainline");
 const commitActions = ["cherry-pick", "revert"] as const;
 const dialogs = new Map([
+  [monitorDialog, element("conflict-monitor-error")],
   [worktreeDialog, worktreeError], [syncDialog, syncError], [branchDialog, branchError],
   [resolutionDialog, resolutionError], [stashDialog, element("stash-error")],
   [cloneDialog, element("clone-error")],
@@ -110,6 +113,7 @@ function setBusy(value: boolean) {
   for (const dialog of dialogs.keys()) {
     for (const button of dialog.querySelectorAll("button")) button.disabled = value;
   }
+  element<HTMLButtonElement>("advance-flow-finish").disabled = value || !canMerge();
   element<HTMLButtonElement>("merge-submit").disabled = value || !canMerge();
   for (const input of patch.querySelectorAll("input")) input.disabled = value;
   for (const button of changesList.querySelectorAll<HTMLButtonElement>(".stage-group")) button.disabled = value;
@@ -200,6 +204,8 @@ async function enterRepository(next: Repository) {
   if (repo) drafts.set(repo.path, message.value);
   message.value = drafts.get(next.path) ?? "";
   repo = next;
+  element("upstream-warning").hidden = true;
+  renderFlowFinish(null);
   snapshot = null;
   selected = undefined;
   filter = {};
@@ -218,7 +224,9 @@ async function enterRepository(next: Repository) {
 
 async function loadReferences() {
   if (!repo || !snapshot) return;
-  const { branches, worktrees, remotes } = await rpc.request.references({ id: repo.id });
+  const [{ branches, worktrees, remotes }, plan] = await Promise.all([
+    rpc.request.references({ id: repo.id }), rpc.request.flowFinish({ id: repo.id }),
+  ]);
   const selectedRemote = remotePicker.value;
   remotePicker.replaceChildren(...remotes.map(remote => new Option(remote, remote)));
   if (remotes.includes(selectedRemote)) remotePicker.value = selectedRemote;
@@ -230,9 +238,19 @@ async function loadReferences() {
   selectFlowBase();
   element("flow-branch-form").hidden = Boolean(snapshot.operation) || !branches.length;
   const flowTarget = element<HTMLSelectElement>("flow-target");
-  flowTarget.replaceChildren(new Option("Select a target…", ""), ...branches.filter(branch => branch !== snapshot?.branch)
-    .map(branch => new Option(branch, branch)));
-  element("flow-merge-form").hidden = !canMerge() || !/^(feature|release|hotfix)\//.test(snapshot.branch);
+  const flowSecondary = element<HTMLSelectElement>("flow-secondary");
+  const targets = branches.filter(branch => branch !== snapshot?.branch &&
+    !worktrees.some(tree => !tree.current && tree.branch === branch));
+  for (const picker of [flowTarget, flowSecondary]) {
+    picker.replaceChildren(new Option("Select a target…", ""), ...targets.map(branch => new Option(branch, branch)));
+  }
+  const release = /^(release|hotfix)\//.test(snapshot.branch);
+  const main = targets.find(name => name === "main" || name === "master");
+  flowTarget.value = (release ? main : targets.find(name => name === "develop")) ?? "";
+  flowSecondary.value = targets.includes("develop") ? "develop" : "";
+  element("flow-release-fields").hidden = !release;
+  flowSecondary.required = element<HTMLInputElement>("flow-tag").required = release;
+  renderFlowFinish(plan);
   const deleteTarget = element<HTMLSelectElement>("delete-branch-name");
   deleteTarget.replaceChildren(new Option("Select a merged branch…", ""));
   const occupied = new Set(worktrees.filter(tree => !tree.current).map(tree => tree.branch));
@@ -506,6 +524,7 @@ async function showSelection() {
 async function applySnapshot(next: Snapshot) {
   if (snapshot?.head !== next.head || snapshot.branch !== next.branch) resetHistory();
   snapshot = next;
+  renderFlowFinish(flowFinishPlan);
   renderOperation();
   element("branch").textContent = next.branch;
   commitButton.textContent = next.merging ? "Commit merge" : "Commit staged files";
@@ -523,16 +542,65 @@ async function applySnapshot(next: Snapshot) {
   renderChanges(next.changes);
   if (showingHistory && !commits.length) await loadHistory();
   await showSelection();
-  const warning = element("upstream-warning");
-  warning.hidden = true;
-  if (repo && next.head && next.upstream && next.ahead > 0 && next.behind > 0 && !next.operation) {
-    const preview = await rpc.request.upstreamPreview({ id: repo.id, head: next.head }).catch(() => null);
-    if (preview?.conflicted) {
-      warning.textContent = `Merging ${next.upstream} is likely to conflict${preview.paths.length ? " in " + preview.paths.slice(0, 3).join(", ") : ""}.`;
-      warning.hidden = false;
-    }
+  void refreshConflictMonitor();
+}
+
+let monitoring: string | null = null;
+async function refreshConflictMonitor() {
+  const id = repo?.id;
+  if (!id || monitoring === id) return;
+  monitoring = id;
+  try {
+    const result = await rpc.request.conflictMonitor({ id });
+    if (repo?.id === id) renderConflictMonitor(result);
+  } catch {
+    if (repo?.id === id) renderConflictMonitor({ alerts: [], unavailable: 1 });
+  } finally {
+    if (monitoring === id) monitoring = null;
   }
 }
+
+function renderConflictMonitor({ alerts, unavailable }: ConflictMonitor) {
+  const summary = element("conflict-summary");
+  const count = alerts.length;
+  const text = count === 1 ? "1 conflict alert" : `${count} conflict alerts`;
+  const message = unavailable ? `${unavailable} checks unavailable` : "";
+  const label = [count ? text : "", message].filter(Boolean).join(" · ");
+  if (summary.textContent !== label) summary.textContent = label;
+  element("upstream-warning").hidden = !count && !unavailable;
+  const list = element("conflict-monitor-list");
+  list.replaceChildren();
+  for (const alert of alerts) {
+    const section = document.createElement("section");
+    section.className = "conflict-monitor-item";
+    const title = document.createElement("strong");
+    title.textContent = alert.worktree ? `${alert.branch} · unresolved conflicts` :
+      `${alert.branch} → ${alert.upstream} · predicted merge conflicts`;
+    const paths = document.createElement("pre");
+    paths.textContent = alert.paths.join("\n");
+    section.append(title, paths);
+    if (alert.worktree && alert.worktree !== repo?.path) {
+      const open = document.createElement("button");
+      open.textContent = "Open worktree";
+      open.className = "secondary";
+      open.disabled = busy;
+      open.onclick = () => void perform(async () => {
+        if (!repo || !alert.worktree) return;
+        const next = await rpc.request.openWorktree({ id: repo.id, path: alert.worktree });
+        monitorDialog.close();
+        await enterRepository(next);
+      });
+      section.append(open);
+    }
+    list.append(section);
+  }
+  if (unavailable) list.append(note(message));
+  if (!count && !unavailable) list.append(note("No conflicts detected."));
+}
+
+element("show-conflict-monitor").onclick = () => monitorDialog.showModal();
+element("close-conflict-monitor").onclick = () => monitorDialog.close();
+window.setInterval(() => { if (!busy) void refreshConflictMonitor(); }, 30_000);
 
 function currentSequencedOperation(): SequencedOperation | null {
   const operation = snapshot?.operation;
@@ -776,6 +844,33 @@ branchPicker.onchange = () => {
 function canMerge() {
   return Boolean(snapshot?.head && !snapshot.detached && !snapshot.operation && !snapshot.changes.length);
 }
+function renderFlowFinish(plan: FlowFinishPlan | null) {
+  flowFinishPlan = plan;
+  element("flow-progress").hidden = element("flow-finish-plan").hidden = !plan;
+  element("flow-merge-form").hidden = Boolean(plan) || !canMerge() ||
+    !/^(feature|release|hotfix)\//.test(snapshot?.branch ?? "");
+  if (!plan) return;
+  const next = plan.targets.find(step => !step.merged);
+  element("flow-progress-text").textContent = `Finishing ${plan.source} · ${next ? "merge into " + next.branch : "create " + plan.tag}`;
+  const list = element("flow-finish-steps");
+  list.replaceChildren();
+  for (const target of plan.targets) {
+    const item = document.createElement("li");
+    item.textContent = `${target.merged ? "Merged into" : "Merge into"} ${target.branch}`;
+    list.append(item);
+  }
+  if (plan.tag) {
+    const item = document.createElement("li");
+    item.textContent = `Tag the ${plan.targets[0].branch} merge as ${plan.tag}`;
+    list.append(item);
+  }
+  element("flow-finish-hint").textContent = snapshot?.merging ? "Resolve the conflicts and commit the merge, then resume the plan." :
+    "Clearing the plan keeps all completed merges and tags.";
+}
+element("open-flow-finish").onclick = () => void perform(async () => {
+  await refresh();
+  branchDialog.showModal();
+});
 element("close-branches").onclick = () => branchDialog.close();
 branchDialog.oncancel = event => { if (busy) event.preventDefault(); };
 function selectFlowBase() {
@@ -806,22 +901,36 @@ element<HTMLFormElement>("flow-merge-form").onsubmit = event => {
   event.preventDefault();
   void perform(async () => {
     if (!repo || !snapshot) return;
-    const target = element<HTMLSelectElement>("flow-target").value;
-    try {
-      const next = await rpc.request.mergeFlowBranch({ id: repo.id, branch: snapshot.branch, target });
-      branchDialog.close();
-      if (next.merging) {
-        setTab(false);
-        selected = next.changes.find(change => change.conflict);
-      }
-      await applySnapshot(next);
-      await loadReferences();
-    } catch (error) {
-      await refresh().catch(() => {});
-      throw error;
-    }
+    const release = !element("flow-release-fields").hidden;
+    renderFlowFinish(await rpc.request.startFlowFinish({
+      id: repo.id, primary: element<HTMLSelectElement>("flow-target").value,
+      secondary: release ? element<HTMLSelectElement>("flow-secondary").value : undefined,
+      tag: release ? element<HTMLInputElement>("flow-tag").value : undefined,
+    }));
   });
 };
+element("advance-flow-finish").onclick = () => void perform(async () => {
+  if (!repo || !canMerge()) return;
+  try {
+    const { plan, snapshot: next } = await rpc.request.advanceFlowFinish({ id: repo.id });
+    renderFlowFinish(plan);
+    if (!plan || next.merging) branchDialog.close();
+    if (next.merging) {
+      setTab(false);
+      selected = next.changes.find(change => change.conflict);
+    }
+    await applySnapshot(next);
+    await loadReferences();
+  } catch (error) {
+    await refresh().catch(() => {});
+    throw error;
+  }
+});
+element("cancel-flow-finish").onclick = () => void perform(async () => {
+  if (!repo) return;
+  await rpc.request.cancelFlowFinish({ id: repo.id });
+  renderFlowFinish(null);
+});
 function renderRewrite() {
   const list = element("rewrite-steps");
   list.replaceChildren();
@@ -829,12 +938,12 @@ function renderRewrite() {
   for (const [index, step] of rewritePlan.steps.entries()) {
     const row = document.createElement("li");
     const subject = document.createElement("small");
-    subject.textContent = `${step.id.slice(0, 8)} · ${step.subject}`;
+    subject.textContent = `${step.id.slice(0, 8)} · ${step.merge ? "Merge · " : ""}${step.subject}`;
     const action = document.createElement("select");
     action.setAttribute("aria-label", "Action for " + step.subject);
     action.add(new Option("Pick", "pick"));
     action.add(new Option("Reword", "reword"));
-    if (index) {
+    if (index && !step.merge && !rewritePlan.steps[index - 1].merge) {
       action.add(new Option("Squash into previous", "squash"));
       action.add(new Option("Fixup into previous", "fixup"));
     }
@@ -856,7 +965,7 @@ function renderRewrite() {
     controls.className = "sync-actions";
     controls.append(action);
     for (const [label, offset] of [["Move up", -1], ["Move down", 1]] as const) {
-      if (!rewritePlan.steps[index + offset]) continue;
+      if (step.merge || !rewritePlan.steps[index + offset] || rewritePlan.steps[index + offset].merge) continue;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "secondary";
@@ -866,6 +975,9 @@ function renderRewrite() {
         rewritePlan.steps.splice(index, 1);
         rewritePlan.steps.splice(index + offset, 0, step);
         if (["squash", "fixup"].includes(rewritePlan.steps[0].action)) rewritePlan.steps[0].action = "pick";
+        for (const [position, entry] of rewritePlan.steps.entries()) {
+          if (rewritePlan.steps[position - 1]?.merge && ["squash", "fixup"].includes(entry.action)) entry.action = "pick";
+        }
         renderRewrite();
         (list.children[index + offset] as HTMLElement | undefined)?.querySelector("select")?.focus();
       };

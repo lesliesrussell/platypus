@@ -1,8 +1,9 @@
-import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { conflictVersion, readConflictFile, writeConflictFile } from "./conflict";
-import type { Change, CommitAction, Comparison, ComparisonRef, DiffPreview, History, HistoryFilter, Operation, OperationControl, References, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot, Stash, Worktree } from "../shared";
+import { rewriteEditor } from "./rewrite-editor";
+import type { Change, CommitAction, Comparison, ComparisonRef, ConflictAlert, ConflictMonitor, DiffPreview, FlowFinishPlan, FlowFinishRequest, FlowFinishResult, History, HistoryFilter, Operation, OperationControl, References, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot, Stash, Worktree } from "../shared";
 
 const pageSize = 50;
 const patchLimit = 512 * 1024;
@@ -95,6 +96,7 @@ function selectLines(hunk: string, staged: boolean, selection: number[]) {
 export class WorkingTree {
   readonly info: Repository;
   private writes: Promise<unknown> = Promise.resolve();
+  private previewCache = new Map<string, { conflicted: boolean; paths: string[] }>();
 
   private constructor(private readonly root: string) {
     this.info = { id: crypto.randomUUID(), name: basename(root), path: root };
@@ -326,6 +328,119 @@ export class WorkingTree {
     });
   }
 
+  private async flowFinishPath() {
+    return resolve(this.root, (await run(this.root, ["rev-parse", "--git-path", "platypus-flow-finish.json"])).replace(/\n$/, ""));
+  }
+
+  async flowFinish(): Promise<FlowFinishPlan | null> {
+    const file = Bun.file(await this.flowFinishPath());
+    return await file.exists() ? file.json() : null;
+  }
+
+  private async saveFlowFinish(plan: FlowFinishPlan | null) {
+    const path = await this.flowFinishPath();
+    if (!plan) {
+      await rm(path, { force: true });
+      return;
+    }
+    const temporary = path + "." + crypto.randomUUID();
+    try {
+      await Bun.write(temporary, JSON.stringify(plan));
+      await rename(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
+  }
+
+  private async branchTip(branch: string) {
+    return (await run(this.root, ["rev-parse", "--verify", "--end-of-options", `refs/heads/${branch}^{commit}`])).trim();
+  }
+
+  startFlowFinish({ primary, secondary, tag }: FlowFinishRequest) {
+    return this.write(async () => {
+      if (await this.flowFinish()) throw new Error("Finish or clear the saved Gitflow plan first.");
+      const snapshot = await this.status();
+      this.requireCleanMerge(snapshot);
+      const kind = /^(feature|release|hotfix)\/.+/.exec(snapshot.branch)?.[1];
+      if (!kind) throw new Error("Switch to a feature, release, or hotfix branch.");
+      tag = tag?.trim();
+      if (kind === "feature" ? Boolean(secondary || tag) : !secondary || !tag) {
+        throw new Error(kind === "feature" ? "Choose one target for a feature branch." : "Choose two targets and a release tag.");
+      }
+      const names = secondary ? [primary, secondary] : [primary];
+      if (new Set(names).size !== names.length || names.includes(snapshot.branch)) throw new Error("Choose distinct target branches.");
+      const { branches, worktrees } = await this.references();
+      for (const name of names) {
+        if (!branches.includes(name)) throw new Error("Choose an existing local target.");
+        if (worktrees.some(tree => !tree.current && tree.branch === name)) {
+          throw new Error(`${name} is checked out in another worktree.`);
+        }
+      }
+      if (tag) {
+        if (!validNewBranch(tag)) throw new Error("Enter a valid release tag.");
+        await run(this.root, ["check-ref-format", `refs/tags/${tag}`]);
+        const existing = await runResult(this.root, ["show-ref", "--verify", "--quiet", `refs/tags/${tag}`], [0, 1]);
+        if (existing.code === 0) throw new Error("That release tag already exists.");
+      }
+      const targets = await Promise.all(names.map(async branch => ({ branch, original: await this.branchTip(branch) })));
+      const plan: FlowFinishPlan = { source: snapshot.branch, sourceId: snapshot.head!, targets, tag };
+      await this.saveFlowFinish(plan);
+      return plan;
+    });
+  }
+
+  advanceFlowFinish(): Promise<FlowFinishResult> {
+    return this.write(async () => {
+      const plan = await this.flowFinish();
+      if (!plan) throw new Error("There is no saved Gitflow plan.");
+      let snapshot = await this.status();
+      this.requireCleanMerge(snapshot);
+      if (!validId(plan.sourceId) || await this.branchTip(plan.source) !== plan.sourceId) {
+        throw new Error("The source branch moved. Clear the plan and review the targets before starting again.");
+      }
+      const target = plan.targets.find(step => !step.merged);
+      if (target) {
+        const tip = await this.branchTip(target.branch);
+        if (tip !== target.original) {
+          // Accept a merge completed through the conflict editor or before a restart.
+          const parents = (await run(this.root, ["show", "-s", "--format=%P", tip])).trim().split(" ");
+          if (parents.length !== 2 || parents[0] !== target.original || parents[1] !== plan.sourceId ||
+              snapshot.branch !== target.branch) {
+            throw new Error(`${target.branch} moved since the plan was saved. Review it before starting a new plan.`);
+          }
+        } else {
+          await run(this.root, ["switch", "--no-guess", "--", target.branch]);
+          if (await this.branchTip(target.branch) !== target.original) {
+            throw new Error(`${target.branch} moved before the merge. Review the saved plan.`);
+          }
+          snapshot = await this.merge(["merge", "--no-ff", "--no-edit", "--no-autostash", "--", plan.sourceId]);
+          if (snapshot.merging) return { plan, snapshot };
+        }
+        target.merged = await this.branchTip(target.branch);
+        if (plan.tag || plan.targets.some(step => !step.merged)) {
+          await this.saveFlowFinish(plan);
+          return { plan, snapshot };
+        }
+      } else if (plan.tag) {
+        const commit = plan.targets[0]?.merged;
+        if (!commit || !validId(commit) || !validNewBranch(plan.tag)) throw new Error("The saved Gitflow tag step is invalid.");
+        const ref = `refs/tags/${plan.tag}`;
+        const existing = await runResult(this.root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], [0, 1]);
+        if (existing.code === 1) {
+          await run(this.root, ["tag", "--annotate", "--message", plan.tag, "--", plan.tag, commit]);
+        } else if (existing.stdout.trim() !== commit) {
+          throw new Error("That release tag now points to another commit.");
+        }
+      }
+      await this.saveFlowFinish(null);
+      return { plan: null, snapshot };
+    });
+  }
+
+  cancelFlowFinish() {
+    return this.write(() => this.saveFlowFinish(null));
+  }
+
   lfs(action: "status" | "install" | "track" | "untrack" | "pull", pattern?: string) {
     return this.write(async () => {
       if (!Bun.which("git-lfs", { PATH: gitPath })) throw new Error("Git LFS is required. Install it with brew install git-lfs.");
@@ -418,6 +533,45 @@ export class WorkingTree {
     return this.mergePreview(head, target);
   }
 
+  async conflictMonitor(): Promise<ConflictMonitor> {
+    const [refs, { worktrees }] = await Promise.all([
+      run(this.root, ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(upstream)", "refs/heads", "refs/remotes"]),
+      this.references(),
+    ]);
+    const entries = refs.split("\n").filter(Boolean).map(line => line.split("\t"));
+    const tips = new Map(entries.map(([ref, id]) => [ref, id]));
+    const actual = worktrees.map(tree => async (): Promise<ConflictAlert | null> => {
+      const paths = (await run(tree.path, ["ls-files", "--unmerged", "-z"])).split("\0").filter(Boolean);
+      return paths.length ? { branch: tree.branch ?? "Detached HEAD", worktree: tree.path,
+        paths: [...new Set(paths.map(path => path.slice(path.indexOf("\t") + 1)))] } : null;
+    });
+    const predicted = entries.filter(([ref, id, upstream]) =>
+      ref.startsWith("refs/heads/") && tips.has(upstream) && tips.get(upstream) !== id)
+      .map(([ref, id, upstream]) => async (): Promise<ConflictAlert | null> => {
+        const target = tips.get(upstream)!;
+        const key = id + ":" + target;
+        let preview = this.previewCache.get(key);
+        if (!preview) {
+          const { code } = await runResult(this.root, ["merge-base", "--is-ancestor", id, target], [0, 1]);
+          preview = code === 0 ? { conflicted: false, paths: [] } : await this.mergePreview(id, target);
+          if (this.previewCache.size >= 128) this.previewCache.delete(this.previewCache.keys().next().value!);
+          this.previewCache.set(key, preview);
+        }
+        return preview.conflicted ? { branch: ref.slice(11), upstream: upstream.replace(/^refs\/(heads|remotes)\//, ""),
+          paths: preview.paths } : null;
+      });
+    const tasks = [...actual, ...predicted];
+    const alerts: ConflictAlert[] = [];
+    let unavailable = 0;
+    for (let offset = 0; offset < tasks.length; offset += 4) {
+      for (const result of await Promise.allSettled(tasks.slice(offset, offset + 4).map(task => task()))) {
+        if (result.status === "rejected") unavailable++;
+        else if (result.value) alerts.push(result.value);
+      }
+    }
+    return { alerts, unavailable };
+  }
+
   async findFiles(head: string, query: string) {
     if (!validId(head)) throw new Error("Select a commit first.");
     const files = await run(this.root, ["ls-tree", "-r", "--name-only", "-z", head]);
@@ -459,20 +613,19 @@ export class WorkingTree {
   }
 
   async rewritePlan(count: number): Promise<RewritePlan> {
-    if (!Number.isInteger(count) || count < 2 || count > 100) throw new Error("Choose between 2 and 100 commits.");
+    if (!Number.isInteger(count) || count < 1 || count > 100) throw new Error("Choose between 1 and 100 commits.");
     const snapshot = await this.status();
     this.requireCleanMerge(snapshot);
     const log = await run(this.root, ["log", "--first-parent", "--no-show-signature", "-z", "--format=%H%x00%P%x00%s",
       `--max-count=${count + 1}`, snapshot.head!]);
     const fields = log.split("\0");
-    if (fields.length !== (count + 1) * 3 + 1) throw new Error("Choose fewer commits. The root commit must remain as a base.");
+    if (fields.length < count * 3 + 1) throw new Error("Choose fewer commits.");
     const steps: RewritePlan["steps"] = [];
     for (let index = 0; index < count * 3; index += 3) {
       const [id, parents, subject] = fields.slice(index, index + 3);
-      if (!validId(parents)) throw new Error("Choose a range of commits without merges.");
-      steps.unshift({ id, subject, action: "pick" });
+      steps.unshift({ id, subject, merge: parents.includes(" "), action: "pick" });
     }
-    return { branch: snapshot.branch, head: snapshot.head!, base: fields[count * 3], steps };
+    return { branch: snapshot.branch, head: snapshot.head!, base: fields[count * 3] || null, steps };
   }
 
   rewrite(plan: RewritePlan) {
@@ -486,20 +639,23 @@ export class WorkingTree {
       }
       const directory = await mkdtemp(join(tmpdir(), "platypus-rebase-"));
       try {
-        const todo = join(directory, "todo");
-        await Bun.write(todo, plan.steps.map(step => {
-          if (step.action !== "reword") return `${step.action} ${step.id}\n`;
+        const todo = join(directory, "plan.json");
+        const editor = join(directory, "editor.js");
+        await Bun.write(todo, JSON.stringify(plan.steps.map(step => {
+          if (step.action !== "reword") return { id: step.id, action: step.action };
           if (!step.message?.trim() || step.message.includes("\0") || Buffer.byteLength(step.message) > 8192) {
             throw new Error("Enter a new commit message of at most 8 KiB.");
           }
           // Encode the message so neither shell metacharacters nor newlines can change the todo.
-          const message = Buffer.from(step.message).toString("base64");
-          return `pick ${step.id}\nexec printf '%s' '${message}' | base64 -d | git commit --amend --file=-\n`;
-        }).join(""));
-        return await this.runOperation(["-c", "core.editor=true", "rebase", "--interactive",
-          "--no-autostash", "--no-update-refs", "--no-autosquash", "--no-rebase-merges", original.base], "rebase", {
-          PLATYPUS_REBASE_TODO: todo,
-          GIT_SEQUENCE_EDITOR: "sh -c 'cat \"$PLATYPUS_REBASE_TODO\" > \"$1\"' platypus",
+          return { id: step.id, action: step.action, message: Buffer.from(step.message).toString("base64") };
+        })));
+        await Bun.write(editor, rewriteEditor);
+        return await this.runOperation(["-c", "core.editor=true", "-c", `core.abbrev=${original.head.length}`,
+          "-c", "rebase.abbreviateCommands=false", "rebase", "--interactive",
+          "--no-autostash", "--no-update-refs", "--no-autosquash", "--rebase-merges", "--keep-empty",
+          ...(original.base ? [original.base] : ["--root"])], "rebase", {
+          PLATYPUS_REWRITE_PLAN: todo, PLATYPUS_REWRITE_EDITOR: editor, PLATYPUS_BUN: process.execPath,
+          GIT_SEQUENCE_EDITOR: "sh -c 'exec \"$PLATYPUS_BUN\" \"$PLATYPUS_REWRITE_EDITOR\" \"$1\"' platypus",
         });
       } finally {
         await rm(directory, { recursive: true, force: true });
