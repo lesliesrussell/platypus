@@ -21,6 +21,7 @@
     <button id="open">Open repository…</button>
   </header>
   <div id="notice" role="alert" hidden></div>
+  <div id="upstream-warning" role="status" hidden></div>
   <main id="welcome">
     <div class="welcome-content">
       <span class="mark large" aria-hidden="true">P</span>
@@ -116,7 +117,7 @@
       <input id="file-query" type="search">
       <button type="submit" class="secondary">Find files</button>
     </form>
-    <form>
+    <form id="file-history-form">
       <label for="file-picker">File</label>
       <select id="file-picker"></select>
       <div class="sync-actions">
@@ -125,6 +126,21 @@
       </div>
     </form>
     <pre id="file-output" aria-label="File details" tabindex="0"></pre>
+    <details>
+      <summary>Git LFS</summary>
+      <form id="lfs-form">
+        <label for="lfs-pattern">File pattern</label>
+        <input id="lfs-pattern" placeholder="*.psd">
+        <div class="sync-actions">
+          <button id="lfs-status" type="button" class="secondary">Status</button>
+          <button id="lfs-install" type="button" class="secondary">Enable in repository</button>
+          <button id="lfs-track" type="button">Track pattern</button>
+          <button id="lfs-untrack" type="button" class="secondary">Untrack pattern</button>
+          <button id="lfs-pull" type="button" class="secondary">Pull LFS objects</button>
+        </div>
+      </form>
+      <pre id="lfs-output" role="status" hidden></pre>
+    </details>
   </dialog>
   <dialog id="worktree-dialog" aria-labelledby="worktree-title">
     <header><h2 id="worktree-title">Manage worktrees</h2><button id="close-worktrees" class="secondary">Close</button></header>
@@ -216,6 +232,30 @@
       <label for="renamed-branch">Rename current branch</label>
       <input id="renamed-branch" required>
       <button type="submit" class="secondary">Rename branch</button>
+    </form>
+    <form id="rewrite-form">
+      <label for="rewrite-count">Interactive rebase · recent commits</label>
+      <input id="rewrite-count" type="number" min="2" max="100" value="2" required>
+      <button id="load-rewrite" type="button" class="secondary">Load commits</button>
+      <div id="rewrite-plan" hidden>
+        <ol id="rewrite-steps"></ol>
+        <label><input id="confirm-rewrite" type="checkbox" required> Rewrite these commits and change their commit IDs</label>
+        <button id="submit-rewrite" type="submit">Start interactive rebase</button>
+      </div>
+    </form>
+    <form id="flow-branch-form">
+      <label for="flow-kind">Start a Gitflow branch</label>
+      <select id="flow-kind"><option value="feature">Feature</option><option value="release">Release</option><option value="hotfix">Hotfix</option></select>
+      <label for="flow-base">Start from</label>
+      <select id="flow-base" required></select>
+      <label for="flow-name">Branch suffix</label>
+      <input id="flow-name" required>
+      <button type="submit" class="secondary">Create and switch</button>
+    </form>
+    <form id="flow-merge-form" hidden>
+      <label for="flow-target">Merge current Gitflow branch into</label>
+      <select id="flow-target" required></select>
+      <button type="submit" class="secondary">Switch to target and merge</button>
     </form>
     <form id="delete-branch">
       <label for="delete-branch-name">Merged branch to delete</label>

@@ -1,5 +1,5 @@
 import { Electroview } from "electrobun/view";
-import type { AppRPC, Change, Commit, Comparison, DiffPreview, HistoryFilter, OperationControl, RecentRepository, RemoteAction, Repository, SequencedOperation, Snapshot } from "../shared";
+import type { AppRPC, Change, Commit, Comparison, DiffPreview, HistoryFilter, OperationControl, RecentRepository, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot } from "../shared";
 import { drawGraph } from "./graph";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +28,8 @@ const syncError = element("sync-error");
 const syncStatus = element("sync-status");
 const remotePicker = element<HTMLSelectElement>("remote-picker");
 const branchDialog = element<HTMLDialogElement>("branch-dialog");
+const rewriteForm = element<HTMLFormElement>("rewrite-form");
+let rewritePlan: RewritePlan | null = null;
 const branchError = element("branch-error");
 const mergeTarget = element<HTMLSelectElement>("merge-target");
 const resolutionDialog = element<HTMLDialogElement>("resolution-dialog");
@@ -90,7 +92,7 @@ function setBusy(value: boolean) {
   element<HTMLButtonElement>("open-recent").disabled = value;
   element<HTMLButtonElement>("open-commit-actions").disabled = value;
   element<HTMLButtonElement>("open-compare").disabled = value || !snapshot?.head;
-  element<HTMLButtonElement>("open-files").disabled = value || !snapshot?.head;
+  element<HTMLButtonElement>("open-files").disabled = value || !repo;
   element<HTMLButtonElement>("open-rebase").disabled = value || !canMerge();
   element<HTMLButtonElement>("continue-operation").disabled = value || Boolean(snapshot?.changes.some(change => change.conflict));
   element<HTMLButtonElement>("open-abort-operation").disabled = value;
@@ -223,6 +225,14 @@ async function loadReferences() {
   branchPicker.replaceChildren(new Option("Switch branch…", ""));
   branchPicker.add(new Option("Manage branches…", ":manage"));
   mergeTarget.replaceChildren(new Option("Select a local branch…", ""));
+  const flowBase = element<HTMLSelectElement>("flow-base");
+  flowBase.replaceChildren(...branches.map(branch => new Option(branch, branch)));
+  selectFlowBase();
+  element("flow-branch-form").hidden = Boolean(snapshot.operation) || !branches.length;
+  const flowTarget = element<HTMLSelectElement>("flow-target");
+  flowTarget.replaceChildren(new Option("Select a target…", ""), ...branches.filter(branch => branch !== snapshot?.branch)
+    .map(branch => new Option(branch, branch)));
+  element("flow-merge-form").hidden = !canMerge() || !/^(feature|release|hotfix)\//.test(snapshot.branch);
   const deleteTarget = element<HTMLSelectElement>("delete-branch-name");
   deleteTarget.replaceChildren(new Option("Select a merged branch…", ""));
   const occupied = new Set(worktrees.filter(tree => !tree.current).map(tree => tree.branch));
@@ -513,6 +523,15 @@ async function applySnapshot(next: Snapshot) {
   renderChanges(next.changes);
   if (showingHistory && !commits.length) await loadHistory();
   await showSelection();
+  const warning = element("upstream-warning");
+  warning.hidden = true;
+  if (repo && next.head && next.upstream && next.ahead > 0 && next.behind > 0 && !next.operation) {
+    const preview = await rpc.request.upstreamPreview({ id: repo.id, head: next.head }).catch(() => null);
+    if (preview?.conflicted) {
+      warning.textContent = `Merging ${next.upstream} is likely to conflict${preview.paths.length ? " in " + preview.paths.slice(0, 3).join(", ") : ""}.`;
+      warning.hidden = false;
+    }
+  }
 }
 
 function currentSequencedOperation(): SequencedOperation | null {
@@ -576,18 +595,24 @@ element<HTMLFormElement>("compare-form").onsubmit = event => {
     const comparison = await rpc.request.compare({ id: repo.id, ref: selectedRef.value });
     compared = { ref: selectedRef.value, label: selectedRef.text, head: comparison.head, target: comparison.target };
     await renderComparison(comparison);
+    await previewComparison();
   });
 };
-element("preview-merge").onclick = () => void perform(async () => {
+async function previewComparison() {
   if (!repo || !compared) return;
   const output = element("merge-preview");
   output.hidden = true;
-  const { conflicted, paths } = await rpc.request.mergePreview({ id: repo.id, head: compared.head, target: compared.target });
-  output.textContent = conflicted
-    ? ["Git predicts conflicts for these committed branch tips.", ...paths].join("\n")
-    : "Git predicts a clean merge for these committed branch tips.";
+  try {
+    const { conflicted, paths } = await rpc.request.mergePreview({ id: repo.id, head: compared.head, target: compared.target });
+    output.textContent = conflicted
+      ? ["Git predicts conflicts for these committed branch tips.", ...paths].join("\n")
+      : "Git predicts a clean merge for these committed branch tips.";
+  } catch (error) {
+    output.textContent = error instanceof Error ? error.message : String(error);
+  }
   output.hidden = false;
-});
+}
+element("preview-merge").onclick = () => void perform(previewComparison);
 
 let fileRevision: string | null = null;
 async function findFiles() {
@@ -599,9 +624,12 @@ async function findFiles() {
 }
 element("open-files").onclick = () => void perform(async () => {
   fileRevision = showingHistory ? inspected?.id ?? snapshot?.head ?? null : snapshot?.head ?? null;
-  if (!fileRevision) return;
+  element("file-search").hidden = !fileRevision;
+  element("file-history-form").hidden = !fileRevision;
+  element("file-output").textContent = "";
   fileQuery.value = "";
-  await findFiles();
+  element("lfs-output").hidden = true;
+  if (fileRevision) await findFiles();
   if (!showingHistory && selected && [...filePicker.options].some(option => option.value === selected?.path)) {
     filePicker.value = selected.path;
   }
@@ -619,6 +647,19 @@ for (const mode of ["history", "blame"] as const) {
     element("file-output").textContent = await rpc.request.fileView({
       id: repo.id, head: fileRevision, path: filePicker.value, mode,
     });
+  });
+}
+element<HTMLFormElement>("lfs-form").onsubmit = event => event.preventDefault();
+for (const action of ["status", "install", "track", "untrack", "pull"] as const) {
+  element("lfs-" + action).onclick = () => void perform(async () => {
+    if (!repo) return;
+    const output = element("lfs-output");
+    output.hidden = true;
+    output.textContent = await rpc.request.lfs({
+      id: repo.id, action, pattern: element<HTMLInputElement>("lfs-pattern").value,
+    });
+    output.hidden = !output.textContent;
+    if (action !== "status") await refresh();
   });
 }
 
@@ -722,6 +763,9 @@ branchPicker.onchange = () => {
     if (!repo || !branch) return;
     if (branch === ":manage") {
       await refresh();
+      rewritePlan = null;
+      element("rewrite-plan").hidden = true;
+      rewriteForm.hidden = !canMerge();
       branchDialog.showModal();
       return;
     }
@@ -734,6 +778,127 @@ function canMerge() {
 }
 element("close-branches").onclick = () => branchDialog.close();
 branchDialog.oncancel = event => { if (busy) event.preventDefault(); };
+function selectFlowBase() {
+  const base = element<HTMLSelectElement>("flow-base");
+  const kind = element<HTMLSelectElement>("flow-kind").value;
+  const preferred = kind === "hotfix" ? ["main", "master"] : ["develop", "main", "master"];
+  const fallback = base.options[0]?.value;
+  const match = preferred.find(name => [...base.options].some(option => option.value === name));
+  base.value = match ?? fallback ?? "";
+}
+element("flow-kind").onchange = selectFlowBase;
+element<HTMLFormElement>("flow-branch-form").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const field = element<HTMLInputElement>("flow-name");
+    const kind = element<HTMLSelectElement>("flow-kind").value as "feature" | "release" | "hotfix";
+    const next = await rpc.request.startFlowBranch({
+      id: repo.id, kind, name: field.value.trim(), base: element<HTMLSelectElement>("flow-base").value,
+    });
+    field.value = "";
+    branchDialog.close();
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+element<HTMLFormElement>("flow-merge-form").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !snapshot) return;
+    const target = element<HTMLSelectElement>("flow-target").value;
+    try {
+      const next = await rpc.request.mergeFlowBranch({ id: repo.id, branch: snapshot.branch, target });
+      branchDialog.close();
+      if (next.merging) {
+        setTab(false);
+        selected = next.changes.find(change => change.conflict);
+      }
+      await applySnapshot(next);
+      await loadReferences();
+    } catch (error) {
+      await refresh().catch(() => {});
+      throw error;
+    }
+  });
+};
+function renderRewrite() {
+  const list = element("rewrite-steps");
+  list.replaceChildren();
+  if (!rewritePlan) return;
+  for (const [index, step] of rewritePlan.steps.entries()) {
+    const row = document.createElement("li");
+    const subject = document.createElement("small");
+    subject.textContent = `${step.id.slice(0, 8)} · ${step.subject}`;
+    const action = document.createElement("select");
+    action.setAttribute("aria-label", "Action for " + step.subject);
+    action.add(new Option("Pick", "pick"));
+    action.add(new Option("Reword", "reword"));
+    if (index) {
+      action.add(new Option("Squash into previous", "squash"));
+      action.add(new Option("Fixup into previous", "fixup"));
+    }
+    action.value = step.action;
+    const messageField = document.createElement("textarea");
+    messageField.setAttribute("aria-label", "New message for " + step.subject);
+    messageField.rows = 3;
+    messageField.hidden = step.action !== "reword";
+    messageField.required = !messageField.hidden;
+    messageField.value = step.message ?? step.subject;
+    messageField.oninput = () => { step.message = messageField.value; };
+    action.onchange = () => {
+      step.action = action.value as typeof step.action;
+      messageField.hidden = step.action !== "reword";
+      messageField.required = !messageField.hidden;
+      if (!messageField.hidden) step.message = messageField.value;
+    };
+    const controls = document.createElement("div");
+    controls.className = "sync-actions";
+    controls.append(action);
+    for (const [label, offset] of [["Move up", -1], ["Move down", 1]] as const) {
+      if (!rewritePlan.steps[index + offset]) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "secondary";
+      button.textContent = label;
+      button.onclick = () => {
+        if (!rewritePlan || busy) return;
+        rewritePlan.steps.splice(index, 1);
+        rewritePlan.steps.splice(index + offset, 0, step);
+        if (["squash", "fixup"].includes(rewritePlan.steps[0].action)) rewritePlan.steps[0].action = "pick";
+        renderRewrite();
+      };
+      controls.append(button);
+    }
+    row.append(subject, controls, messageField);
+    list.append(row);
+  }
+}
+element("load-rewrite").onclick = () => void perform(async () => {
+  if (!repo) return;
+  rewritePlan = await rpc.request.rewritePlan({ id: repo.id, count: element<HTMLInputElement>("rewrite-count").valueAsNumber });
+  element<HTMLInputElement>("confirm-rewrite").checked = false;
+  element("rewrite-plan").hidden = false;
+  renderRewrite();
+});
+element("rewrite-count").oninput = () => {
+  rewritePlan = null;
+  element("rewrite-plan").hidden = true;
+};
+rewriteForm.onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !rewritePlan) return;
+    const next = await rpc.request.rewrite({ id: repo.id, plan: rewritePlan });
+    branchDialog.close();
+    if (next.operation === "rebase") {
+      setTab(false);
+      selected = next.changes.find(change => change.conflict);
+    }
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
 element<HTMLFormElement>("create-branch").onsubmit = event => {
   event.preventDefault();
   void perform(async () => {

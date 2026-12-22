@@ -1,21 +1,23 @@
-import { lstat } from "node:fs/promises";
+import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { conflictVersion, readConflictFile, writeConflictFile } from "./conflict";
-import type { Change, CommitAction, Comparison, ComparisonRef, DiffPreview, History, HistoryFilter, Operation, OperationControl, References, RemoteAction, Repository, SequencedOperation, Snapshot, Stash, Worktree } from "../shared";
+import type { Change, CommitAction, Comparison, ComparisonRef, DiffPreview, History, HistoryFilter, Operation, OperationControl, References, RemoteAction, Repository, RewritePlan, SequencedOperation, Snapshot, Stash, Worktree } from "../shared";
 
 const pageSize = 50;
 const patchLimit = 512 * 1024;
-const git = Bun.which("git", { PATH: process.env.PATH + ":/usr/bin:/bin" });
+const gitPath = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].filter(Boolean).join(":");
+const git = Bun.which("git", { PATH: gitPath });
 
 async function run(cwd: string, args: string[], allowed = [0], limit = Infinity, input?: string) {
   return (await runResult(cwd, args, allowed, limit, input)).stdout;
 }
 
-async function runResult(cwd: string, args: string[], allowed: number[], limit = Infinity, input?: string) {
+async function runResult(cwd: string, args: string[], allowed: number[], limit = Infinity, input?: string, env?: Record<string, string>) {
   if (!git) throw new Error("Git is required. Install the Xcode Command Line Tools to continue.");
   const child = Bun.spawn([git, "--no-pager", ...args], {
     cwd, stdout: "pipe", stderr: "pipe", stdin: input === undefined ? "ignore" : new Blob([input]),
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: { ...process.env, PATH: gitPath, GIT_TERMINAL_PROMPT: "0", ...env },
   });
   const output = async () => {
     const decoder = new TextDecoder();
@@ -300,6 +302,43 @@ export class WorkingTree {
     });
   }
 
+  startFlowBranch(kind: "feature" | "release" | "hotfix", name: string, base: string) {
+    return this.write(async () => {
+      if (!["feature", "release", "hotfix"].includes(kind) || !validNewBranch(name)) {
+        throw new Error("Enter a name for the workflow branch.");
+      }
+      await this.checkLocalBranch(base);
+      await run(this.root, ["switch", "--no-guess", "-c", `${kind}/${name}`, `refs/heads/${base}`]);
+      return this.status();
+    });
+  }
+
+  mergeFlowBranch(branch: string, target: string) {
+    return this.write(async () => {
+      const snapshot = await this.status();
+      this.requireCleanMerge(snapshot);
+      if (snapshot.branch !== branch || !/^(feature|release|hotfix)\/.+/.test(branch) || branch === target) {
+        throw new Error("Select a target for the current Gitflow branch.");
+      }
+      await this.checkLocalBranch(target);
+      await run(this.root, ["switch", "--no-guess", "--", target]);
+      return this.merge(["merge", "--no-ff", "--no-edit", "--no-autostash", "--", `refs/heads/${branch}`]);
+    });
+  }
+
+  lfs(action: "status" | "install" | "track" | "untrack" | "pull", pattern?: string) {
+    return this.write(async () => {
+      if (!Bun.which("git-lfs", { PATH: gitPath })) throw new Error("Git LFS is required. Install it with brew install git-lfs.");
+      if (action === "status") return run(this.root, ["lfs", "status"], [0], patchLimit);
+      if (action === "install") return run(this.root, ["lfs", "install", "--local"], [0], patchLimit);
+      if (action === "pull") return run(this.root, ["lfs", "pull"], [0], patchLimit);
+      if (!["track", "untrack"].includes(action) || !pattern?.trim() || /[\x00\r\n]/.test(pattern)) {
+        throw new Error("Enter a Git LFS file pattern.");
+      }
+      return run(this.root, ["lfs", action, "--", pattern], [0], patchLimit);
+    });
+  }
+
   renameBranch(branch: string, name: string) {
     return this.write(async () => {
       if (!validNewBranch(name)) throw new Error("Enter a valid new branch name.");
@@ -374,6 +413,11 @@ export class WorkingTree {
     return { conflicted: code === 1, paths: [...new Set(paths.filter(Boolean))] };
   }
 
+  async upstreamPreview(head: string) {
+    const target = (await run(this.root, ["rev-parse", "--verify", "@{upstream}^{commit}"])).trim();
+    return this.mergePreview(head, target);
+  }
+
   async findFiles(head: string, query: string) {
     if (!validId(head)) throw new Error("Select a commit first.");
     const files = await run(this.root, ["ls-tree", "-r", "--name-only", "-z", head]);
@@ -414,6 +458,55 @@ export class WorkingTree {
     });
   }
 
+  async rewritePlan(count: number): Promise<RewritePlan> {
+    if (!Number.isInteger(count) || count < 2 || count > 100) throw new Error("Choose between 2 and 100 commits.");
+    const snapshot = await this.status();
+    this.requireCleanMerge(snapshot);
+    const log = await run(this.root, ["log", "--first-parent", "--no-show-signature", "-z", "--format=%H%x00%P%x00%s",
+      `--max-count=${count + 1}`, snapshot.head!]);
+    const fields = log.split("\0");
+    if (fields.length !== (count + 1) * 3 + 1) throw new Error("Choose fewer commits. The root commit must remain as a base.");
+    const steps: RewritePlan["steps"] = [];
+    for (let index = 0; index < count * 3; index += 3) {
+      const [id, parents, subject] = fields.slice(index, index + 3);
+      if (!validId(parents)) throw new Error("Choose a range of commits without merges.");
+      steps.unshift({ id, subject, action: "pick" });
+    }
+    return { branch: snapshot.branch, head: snapshot.head!, base: fields[count * 3], steps };
+  }
+
+  rewrite(plan: RewritePlan) {
+    return this.write(async () => {
+      const original = await this.rewritePlan(plan.steps.length);
+      const remaining = new Set(original.steps.map(step => step.id));
+      if (plan.branch !== original.branch || plan.head !== original.head || plan.base !== original.base ||
+          !["pick", "reword"].includes(plan.steps[0]?.action) ||
+          plan.steps.some(step => !["pick", "reword", "squash", "fixup"].includes(step.action) || !remaining.delete(step.id))) {
+        throw new Error("The rebase plan is invalid or the branch moved. Reload the commits.");
+      }
+      const directory = await mkdtemp(join(tmpdir(), "platypus-rebase-"));
+      try {
+        const todo = join(directory, "todo");
+        await Bun.write(todo, plan.steps.map(step => {
+          if (step.action !== "reword") return `${step.action} ${step.id}\n`;
+          if (!step.message?.trim() || step.message.includes("\0") || Buffer.byteLength(step.message) > 8192) {
+            throw new Error("Enter a new commit message of at most 8 KiB.");
+          }
+          // Encode the message so neither shell metacharacters nor newlines can change the todo.
+          const message = Buffer.from(step.message).toString("base64");
+          return `pick ${step.id}\nexec printf '%s' '${message}' | base64 -d | git commit --amend --file=-\n`;
+        }).join(""));
+        return await this.runOperation(["-c", "core.editor=true", "rebase", "--interactive",
+          "--no-autostash", "--no-update-refs", "--no-autosquash", "--no-rebase-merges", original.base], "rebase", {
+          PLATYPUS_REBASE_TODO: todo,
+          GIT_SEQUENCE_EDITOR: "sh -c 'cat \"$PLATYPUS_REBASE_TODO\" > \"$1\"' platypus",
+        });
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  }
+
   private requireCleanMerge(snapshot: Snapshot) {
     if (snapshot.detached || !snapshot.head || snapshot.operation || snapshot.changes.length) {
       throw new Error("Switch to a local branch with a clean working tree before merging.");
@@ -424,9 +517,9 @@ export class WorkingTree {
     return this.runOperation(args, "merge");
   }
 
-  private async runOperation(args: string[], expected: Operation) {
+  private async runOperation(args: string[], expected: Operation, env?: Record<string, string>) {
     try {
-      await run(this.root, args);
+      await runResult(this.root, args, [0], Infinity, undefined, env);
     } catch (error) {
       const after = await this.status();
       if (after.operation === expected && after.changes.some(change => change.conflict)) return after;

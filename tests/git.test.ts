@@ -510,7 +510,9 @@ test("previews conflicts between committed tips without changing the checkout or
   const before = await tree.status();
   expect(await tree.mergePreview(before.head!, incoming)).toEqual({ conflicted: true, paths: [path] });
   expect(await tree.mergePreview(before.head!, base)).toEqual({ conflicted: false, paths: [] });
-  expect(await tree.status()).toEqual(before);
+  git(root, "branch", "--set-upstream-to=incoming", "main");
+  expect(await tree.upstreamPreview(before.head!)).toEqual({ conflicted: true, paths: [path] });
+  expect((await tree.status()).changes).toEqual(before.changes);
   expect(await Bun.file(join(root, path)).text()).toBe("local draft\n");
 });
 
@@ -530,4 +532,69 @@ test("browses a pinned file revision with rename history and blame", async () =>
   const blame = await tree.fileView(head, "new [name].txt", "blame");
   expect(blame).toContain("first line");
   expect(blame).not.toContain("draft change");
+});
+
+test("reorders and squashes a validated interactive rebase plan", async () => {
+  const { root, tree } = await fixture();
+  git(root, "commit", "--allow-empty", "-m", "Base");
+  for (const name of ["one", "two", "three"]) {
+    await Bun.write(join(root, name), name);
+    git(root, "add", name);
+    git(root, "commit", "-m", name);
+  }
+  const plan = await tree.rewritePlan(3);
+  const [one, two, three] = plan.steps;
+  await expect(tree.rewrite({ ...plan, steps: [one, one, three] })).rejects.toThrow("invalid");
+  const rewritten = await tree.rewrite({
+    ...plan, steps: [{ ...three, action: "reword", message: "New 'three'\n\nLiteral $HOME" },
+      one, { ...two, action: "squash" }],
+  });
+  expect(rewritten.operation).toBeNull();
+  expect((await tree.history(rewritten.head!, 0)).commits.map(commit => commit.subject)).toEqual(["one", "New 'three'", "Base"]);
+  expect(git(root, "log", "-2", "--format=%B")).toContain("Literal $HOME");
+  expect(git(root, "log", "-1", "--format=%B")).toContain("two");
+  expect(git(root, "ls-tree", "--name-only", "HEAD")).toBe("one\nthree\ntwo");
+});
+
+test("starts a Gitflow feature from the selected base and merges it into its target", async () => {
+  const { root, tree } = await fixture();
+  git(root, "commit", "--allow-empty", "-m", "Base");
+  git(root, "branch", "develop");
+  git(root, "commit", "--allow-empty", "-m", "Main only");
+  const started = await tree.startFlowBranch("feature", "review", "develop");
+  expect(started.branch).toBe("feature/review");
+  expect(started.head).toBe(git(root, "rev-parse", "develop"));
+  await Bun.write(join(root, "review.txt"), "feature content\n");
+  await tree.stage("review.txt", false);
+  await tree.commit("Feature commit");
+  const end = await tree.mergeFlowBranch("feature/review", "develop");
+  expect(end.branch).toBe("develop");
+  expect((await tree.history(end.head!, 0)).commits[0].parents).toHaveLength(2);
+  expect((await tree.references()).branches).toContain("feature/review");
+});
+
+const lfsInstalled = Boolean(Bun.which("git-lfs", { PATH: process.env.PATH + ":/opt/homebrew/bin:/usr/local/bin" }));
+test.skipIf(!lfsInstalled)("tracks and transfers real LFS objects through a disposable local remote", async () => {
+  const { root, tree } = await fixture();
+  const remote = await mkdtemp(join(tmpdir(), "platypus-lfs-remote-"));
+  const destination = await mkdtemp(join(tmpdir(), "platypus-lfs-clone-"));
+  directories.push(remote, destination);
+  git(remote, "init", "--bare", "-b", "main");
+  await tree.lfs("install");
+  await tree.lfs("track", "*.asset");
+  const payload = "test LFS contents\n";
+  await Bun.write(join(root, "sample.asset"), payload);
+  await tree.stageFiles([".gitattributes", "sample.asset"], false);
+  await tree.commit("Add LFS object");
+  expect(git(root, "show", "HEAD:sample.asset")).toContain("version https://git-lfs.github.com/spec/v1");
+  expect(await tree.lfs("status")).toContain("On branch main");
+  await tree.addRemote("origin", remote);
+  await tree.sync("publish", "main", "origin");
+
+  const cloned = await WorkingTree.clone(destination, "checkout", remote);
+  await cloned.lfs("install");
+  await cloned.lfs("pull");
+  expect(await Bun.file(join(cloned.info.path, "sample.asset")).text()).toBe(payload);
+  await tree.lfs("untrack", "*.asset");
+  expect(await Bun.file(join(root, ".gitattributes")).text()).not.toContain("*.asset");
 });

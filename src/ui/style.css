@@ -32,6 +32,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #branch { color: var(--mint); font: 12px ui-monospace, monospace; }
 #open, #refresh { white-space: nowrap; }
 #notice { padding: 10px 18px; background: #482628; color: #ffd1cd; white-space: pre-wrap; overflow: auto; max-height: 25vh; }
+#upstream-warning { padding: 8px 18px; background: #312d23; color: #f1cf88; overflow-wrap: anywhere; }
 #welcome { flex: 1; display: grid; place-items: center; padding: 30px; }
 .welcome-content { display: grid; justify-items: center; text-align: center; }
 .mark.large { width: 66px; height: 66px; border-radius: 20px; font-size: 30px; }
@@ -92,6 +93,12 @@ dialog p { margin: 3px 0; color: var(--muted); }
 #file-dialog { width: min(92vw, 850px); }
 #file-output { padding-inline: 14px; max-height: 37vh; }
 #file-output:empty { display: none; }
+#file-dialog details > summary { padding: 12px 14px; border-top: 1px solid var(--line); cursor: pointer; }
+#lfs-output { padding-inline: 14px; max-height: 25vh; white-space: pre-wrap; }
+#rewrite-steps { padding-left: 22px; max-height: 28vh; overflow: auto; }
+#rewrite-steps li { padding: 5px 0; }
+#rewrite-steps small { overflow-wrap: anywhere; margin-bottom: 4px; }
+#rewrite-plan > label { display: block; margin-block: 8px; }
 #compare-summary:empty { display: none; }
 #compare-result { display: grid; grid-template-columns: minmax(160px, 26%) minmax(0, 1fr); border-top: 1px solid var(--line); height: min(47vh, 420px); }
 #compare-files { overflow: auto; border-right: 1px solid var(--line); }
