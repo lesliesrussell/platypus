@@ -867,6 +867,7 @@ function renderRewrite() {
         rewritePlan.steps.splice(index + offset, 0, step);
         if (["squash", "fixup"].includes(rewritePlan.steps[0].action)) rewritePlan.steps[0].action = "pick";
         renderRewrite();
+        (list.children[index + offset] as HTMLElement | undefined)?.querySelector("select")?.focus();
       };
       controls.append(button);
     }
