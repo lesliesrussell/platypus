@@ -1,0 +1,19 @@
+{
+  "name": "platypus",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "electrobun dev",
+    "build": "electrobun build",
+    "test": "bun test",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "electrobun": "^2.0.8"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "typescript": "5.9.3"
+  }
+}

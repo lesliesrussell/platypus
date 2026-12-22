@@ -1,0 +1,1056 @@
+import { Electroview } from "electrobun/view";
+import type { AppRPC, Change, Commit, Comparison, DiffPreview, HistoryFilter, OperationControl, RecentRepository, RemoteAction, Repository, SequencedOperation, Snapshot } from "../shared";
+import { drawGraph } from "./graph";
+
+const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const message = element<HTMLTextAreaElement>("message");
+const patch = element<HTMLPreElement>("patch");
+const stage = element<HTMLButtonElement>("stage");
+const commitButton = element<HTMLButtonElement>("commit");
+const notice = element("notice");
+const changesList = element("changes");
+const historyList = element("history");
+const changesTab = element("changes-tab");
+const historyTab = element("history-tab");
+const historyFilter = element<HTMLFormElement>("history-filter");
+const historyQuery = element<HTMLInputElement>("history-query");
+const historyBranches = element<HTMLInputElement>("history-branches");
+const branchPicker = element<HTMLSelectElement>("branch-picker");
+const worktreePicker = element<HTMLSelectElement>("worktree-picker");
+const worktreeDialog = element<HTMLDialogElement>("worktree-dialog");
+const worktreeError = element("worktree-error");
+const createWorktree = element<HTMLFormElement>("create-worktree");
+const removeWorktree = element<HTMLFormElement>("remove-worktree");
+const removeTarget = element<HTMLSelectElement>("remove-target");
+const drafts = new Map<string, string>();
+const syncDialog = element<HTMLDialogElement>("sync-dialog");
+const syncError = element("sync-error");
+const syncStatus = element("sync-status");
+const remotePicker = element<HTMLSelectElement>("remote-picker");
+const branchDialog = element<HTMLDialogElement>("branch-dialog");
+const branchError = element("branch-error");
+const mergeTarget = element<HTMLSelectElement>("merge-target");
+const resolutionDialog = element<HTMLDialogElement>("resolution-dialog");
+const resolutionError = element("resolution-error");
+const resolveButton = element<HTMLButtonElement>("open-resolution");
+const resolutionText = element<HTMLTextAreaElement>("resolution-text");
+let resolutionVersion: string | null = null;
+const stashDialog = element<HTMLDialogElement>("stash-dialog");
+const stashPicker = element<HTMLSelectElement>("stash-picker");
+const stashStatus = element("stash-status");
+const stashUntracked = element<HTMLInputElement>("stash-untracked");
+const cloneDialog = element<HTMLDialogElement>("clone-dialog");
+const cloneStatus = element("clone-status");
+const recentDialog = element<HTMLDialogElement>("recent-dialog");
+const commitActionsDialog = element<HTMLDialogElement>("commit-actions-dialog");
+const abortOperationDialog = element<HTMLDialogElement>("abort-operation-dialog");
+let operationControl: Exclude<OperationControl, "continue"> = "abort";
+const compareDialog = element<HTMLDialogElement>("compare-dialog");
+const compareRef = element<HTMLSelectElement>("compare-ref");
+const comparePatch = element<HTMLPreElement>("compare-patch");
+const rebaseForm = element<HTMLFormElement>("rebase-form");
+let compared: { ref: string; label: string; head: string; target: string } | null = null;
+const mainline = element<HTMLSelectElement>("mainline");
+const commitActions = ["cherry-pick", "revert"] as const;
+const dialogs = new Map([
+  [worktreeDialog, worktreeError], [syncDialog, syncError], [branchDialog, branchError],
+  [resolutionDialog, resolutionError], [stashDialog, element("stash-error")],
+  [cloneDialog, element("clone-error")],
+  [recentDialog, element("recent-error")],
+  [commitActionsDialog, element("commit-actions-error")], [abortOperationDialog, element("abort-operation-error")],
+  [compareDialog, element("compare-error")],
+]);
+
+const rpc = Electroview.defineRPC<AppRPC>({
+  maxRequestTime: Infinity,
+  handlers: { messages: { open: () => void openRepository() } },
+});
+new Electroview({ rpc });
+
+let repo: Repository | null = null;
+let snapshot: Snapshot | null = null;
+let selected: Change | undefined;
+let inspected: Commit | undefined;
+let showingHistory = false;
+let commits: Commit[] = [];
+let filter: HistoryFilter = {};
+let more = false;
+let busy = false;
+
+function setBusy(value: boolean) {
+  busy = value;
+  element<HTMLButtonElement>("open").disabled = value;
+  element<HTMLButtonElement>("welcome-open").disabled = value;
+  element<HTMLButtonElement>("refresh").disabled = value;
+  element<HTMLButtonElement>("open-clone").disabled = value;
+  element<HTMLButtonElement>("open-recent").disabled = value;
+  element<HTMLButtonElement>("open-commit-actions").disabled = value;
+  element<HTMLButtonElement>("open-compare").disabled = value || !snapshot?.head;
+  element<HTMLButtonElement>("open-rebase").disabled = value || !canMerge();
+  element<HTMLButtonElement>("continue-operation").disabled = value || Boolean(snapshot?.changes.some(change => change.conflict));
+  element<HTMLButtonElement>("open-abort-operation").disabled = value;
+  element<HTMLButtonElement>("open-skip-operation").disabled = value;
+  mainline.disabled = value;
+  for (const action of commitActions) {
+    element<HTMLButtonElement>("commit-action-" + action).disabled =
+      value || !canMerge() || Boolean(inspected && inspected.parents.length > 1 && !mainline.value);
+  }
+  historyQuery.disabled = value;
+  historyBranches.disabled = value;
+  for (const button of historyFilter.querySelectorAll("button")) button.disabled = value;
+  branchPicker.disabled = value;
+  worktreePicker.disabled = value;
+  for (const dialog of dialogs.keys()) {
+    for (const button of dialog.querySelectorAll("button")) button.disabled = value;
+  }
+  element<HTMLButtonElement>("merge-submit").disabled = value || !canMerge();
+  for (const input of patch.querySelectorAll("input")) input.disabled = value;
+  for (const button of changesList.querySelectorAll<HTMLButtonElement>(".stage-group")) button.disabled = value;
+  for (const button of patch.querySelectorAll<HTMLButtonElement>(".hunk-action")) button.disabled = value;
+  for (const button of patch.querySelectorAll<HTMLButtonElement>(".line-action")) {
+    button.disabled = value || button.dataset.selected !== "true";
+  }
+  element<HTMLButtonElement>("manage-worktrees").disabled = value;
+  element<HTMLButtonElement>("open-sync").disabled = value;
+  element<HTMLButtonElement>("close-sync").disabled = value;
+  remotePicker.disabled = value;
+  element<HTMLButtonElement>("fetch").disabled = value || !remotePicker.value;
+  element<HTMLButtonElement>("pull").disabled = value || !snapshot?.upstream;
+  element<HTMLButtonElement>("merge-upstream").disabled = value || !canMerge();
+  element<HTMLButtonElement>("push").disabled = value || !snapshot?.upstream;
+  element<HTMLButtonElement>("publish").disabled = value || !remotePicker.value || !snapshot?.head || snapshot.detached;
+  element<HTMLButtonElement>("show-stashes").disabled = value;
+  element<HTMLButtonElement>("save-stash-button").disabled = value || !snapshot?.head || Boolean(snapshot.operation) ||
+    snapshot.changes.some(change => change.conflict) ||
+    !snapshot.changes.some(change => stashUntracked.checked || change.code !== "?");
+  element<HTMLButtonElement>("apply-stash-button").disabled = value || !snapshot || Boolean(snapshot.operation) ||
+    snapshot.changes.length > 0 || !stashPicker.value;
+  stage.disabled = value;
+  resolveButton.disabled = value;
+  commitButton.disabled = value || !message.value.trim() || !snapshot ||
+    snapshot.changes.some(change => change.conflict) || Boolean(snapshot.operation && !snapshot.merging) ||
+    (!snapshot.merging && !snapshot.changes.some(change => change.staged));
+}
+
+async function perform(action: () => Promise<void>) {
+  if (busy) return;
+  setBusy(true);
+  notice.hidden = true;
+  for (const output of dialogs.values()) output.hidden = true;
+  try {
+    await action();
+  } catch (error) {
+    const destination = [...dialogs].find(([dialog]) => dialog.open)?.[1] ?? notice;
+    destination.textContent = error instanceof Error ? error.message : String(error);
+    destination.hidden = false;
+  } finally {
+    setBusy(false);
+  }
+}
+
+function openRepository() {
+  return perform(async () => {
+    const next = await rpc.request.open(undefined);
+    if (next) await enterRepository(next);
+  });
+}
+
+function renderRecents(entries: RecentRepository[]) {
+  const list = element("recent-list");
+  list.replaceChildren();
+  if (!entries.length) list.append(note("No recently opened repositories"));
+  for (const entry of entries) {
+    const row = document.createElement("section");
+    row.className = "recent-row";
+    const open = document.createElement("button");
+    open.className = "row";
+    const label = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = entry.name;
+    const path = document.createElement("small");
+    path.textContent = entry.path;
+    label.append(name, path);
+    open.append(label);
+    open.title = entry.path;
+    open.disabled = busy;
+    open.onclick = () => void perform(async () => {
+      const next = await rpc.request.openRecent({ path: entry.path });
+      recentDialog.close();
+      await enterRepository(next);
+    });
+    const forget = document.createElement("button");
+    forget.className = "secondary";
+    forget.textContent = "Forget";
+    forget.setAttribute("aria-label", "Forget " + entry.name);
+    forget.disabled = busy;
+    forget.onclick = () => void perform(async () => renderRecents(await rpc.request.forgetRecent({ path: entry.path })));
+    row.append(open, forget);
+    list.append(row);
+  }
+}
+
+async function enterRepository(next: Repository) {
+  if (repo) drafts.set(repo.path, message.value);
+  message.value = drafts.get(next.path) ?? "";
+  repo = next;
+  snapshot = null;
+  selected = undefined;
+  filter = {};
+  historyFilter.reset();
+  resetHistory();
+  setTab(false);
+  element("repository").textContent = next.name;
+  element("repository").title = next.path;
+  element("welcome").hidden = true;
+  element("workspace").hidden = false;
+  element("refresh").hidden = false;
+  element("manage-worktrees").hidden = false;
+  element("open-sync").hidden = false;
+  await refresh();
+}
+
+async function loadReferences() {
+  if (!repo || !snapshot) return;
+  const { branches, worktrees, remotes } = await rpc.request.references({ id: repo.id });
+  const selectedRemote = remotePicker.value;
+  remotePicker.replaceChildren(...remotes.map(remote => new Option(remote, remote)));
+  if (remotes.includes(selectedRemote)) remotePicker.value = selectedRemote;
+  branchPicker.replaceChildren(new Option("Switch branch…", ""));
+  branchPicker.add(new Option("Manage branches…", ":manage"));
+  mergeTarget.replaceChildren(new Option("Select a local branch…", ""));
+  const deleteTarget = element<HTMLSelectElement>("delete-branch-name");
+  deleteTarget.replaceChildren(new Option("Select a merged branch…", ""));
+  const occupied = new Set(worktrees.filter(tree => !tree.current).map(tree => tree.branch));
+  for (const branch of branches) {
+    const option = new Option(branch, branch);
+    if (occupied.has(branch)) {
+      option.text += " (in another worktree)";
+      option.disabled = true;
+    }
+    if (branch === snapshot.branch) option.disabled = true;
+    branchPicker.add(option);
+    if (branch !== snapshot.branch) mergeTarget.add(new Option(branch, branch));
+    if (branch !== snapshot.branch && !occupied.has(branch)) deleteTarget.add(new Option(branch, branch));
+  }
+  branchPicker.hidden = false;
+  mergeTarget.disabled = !canMerge();
+  element("merge-destination").textContent = snapshot.branch;
+  element("abort-merge").hidden = !snapshot.merging;
+  element("merge-branch").hidden = Boolean(snapshot.operation) || mergeTarget.options.length < 2;
+  element("create-branch").hidden = Boolean(snapshot.operation);
+  element("rename-branch").hidden = snapshot.detached || Boolean(snapshot.operation);
+  element("delete-branch").hidden = Boolean(snapshot.operation) || deleteTarget.options.length < 2;
+  worktreePicker.replaceChildren(new Option("Open worktree…", ""));
+  for (const tree of worktrees.filter(tree => !tree.current)) {
+    const name = tree.path.split("/").at(-1);
+    worktreePicker.add(new Option(`${name} · ${tree.branch ?? "Detached HEAD"}`, tree.path));
+  }
+  worktreePicker.hidden = worktreePicker.options.length < 2;
+  removeTarget.replaceChildren(new Option("Select a linked worktree…", ""));
+  for (const tree of worktrees.filter(tree => !tree.current && !tree.primary)) {
+    removeTarget.add(new Option(tree.path, tree.path));
+  }
+  removeWorktree.hidden = removeTarget.options.length < 2;
+  createWorktree.hidden = !snapshot.head;
+}
+
+function setTab(history: boolean) {
+  showingHistory = history;
+  historyList.hidden = !history;
+  historyFilter.hidden = !history;
+  changesList.hidden = history;
+  element("commit-form").hidden = history;
+  renderOperation();
+  changesTab.setAttribute("aria-pressed", String(!history));
+  historyTab.setAttribute("aria-pressed", String(history));
+}
+
+function matches(a: Change, b?: Change) {
+  return a.path === b?.path && a.staged === b.staged;
+}
+
+function note(label: string) {
+  const text = document.createElement("p");
+  text.className = "empty";
+  text.textContent = label;
+  return text;
+}
+
+function renderChanges(changes: Change[]) {
+  changesList.replaceChildren();
+  for (const staged of [false, true]) {
+    const group = changes.filter(change => change.staged === staged);
+    const heading = document.createElement("header");
+    heading.className = "change-group";
+    const title = document.createElement("h2");
+    title.textContent = `${staged ? "Staged" : "Unstaged"} · ${group.length}`;
+    heading.append(title);
+    const paths = group.filter(change => !change.conflict).map(change => change.path);
+    if (paths.length > 1) {
+      const action = document.createElement("button");
+      action.className = "secondary stage-group";
+      action.textContent = staged ? "Unstage all" : "Stage all";
+      action.disabled = busy;
+      action.onclick = () => void perform(async () => {
+        if (!repo) return;
+        await applySnapshot(await rpc.request.stageFiles({ id: repo.id, paths, staged }));
+      });
+      heading.append(action);
+    }
+    changesList.append(heading);
+    if (!group.length) changesList.append(note(staged ? "No staged files" : "No unstaged changes"));
+    for (const change of group) {
+      const row = document.createElement("button");
+      row.className = "file row";
+      row.setAttribute("aria-pressed", String(matches(change, selected)));
+      row.title = change.path;
+      const tag = document.createElement("span");
+      tag.className = "status status-" + (change.code === "?" ? "new" : change.code);
+      tag.textContent = change.code;
+      const name = document.createElement("span");
+      name.className = "filename";
+      name.textContent = change.path;
+      row.append(tag, name);
+      row.onclick = () => void perform(async () => {
+        selected = change;
+        changesList.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+        row.setAttribute("aria-pressed", "true");
+        await showSelection();
+      });
+      changesList.append(row);
+    }
+  }
+}
+
+function renderHistory() {
+  historyList.replaceChildren();
+  if (!commits.length) historyList.append(note(filter.query ? "No matching commits" : "No commits yet"));
+  const graphs = filter.query ? [] : drawGraph(commits);
+  for (const [index, item] of commits.entries()) {
+    const row = document.createElement("button");
+    row.className = "revision row";
+    row.setAttribute("aria-pressed", String(inspected?.id === item.id));
+    row.title = item.subject;
+    const labels = document.createElement("span");
+    const title = document.createElement("strong");
+    title.textContent = item.subject || "(No subject)";
+    const metadata = document.createElement("small");
+    metadata.textContent = `${item.id.slice(0, 8)} · ${item.author}`;
+    labels.append(title, metadata);
+    if (item.refs) {
+      const refs = document.createElement("small");
+      refs.className = "refs";
+      refs.textContent = item.refs;
+      refs.title = item.refs;
+      labels.append(refs);
+    }
+    if (graphs[index]) row.append(graphs[index]);
+    row.append(labels);
+    row.onclick = () => void perform(async () => {
+      inspected = item;
+      historyList.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      row.setAttribute("aria-pressed", "true");
+      await showSelection();
+    });
+    historyList.append(row);
+  }
+  if (more) {
+    const button = document.createElement("button");
+    button.className = "secondary load";
+    button.textContent = "Load older commits";
+    button.onclick = () => void perform(loadHistory);
+    historyList.append(button);
+  }
+}
+
+async function loadHistory() {
+  if (repo && snapshot) {
+    const scroll = historyList.scrollTop;
+    const page = await rpc.request.history({ id: repo.id, head: snapshot.head, offset: commits.length, filter });
+    filter.anchor = page.anchor;
+    commits.push(...page.commits);
+    more = page.more;
+    inspected ??= commits[0];
+    renderHistory();
+    historyList.scrollTop = scroll;
+  } else {
+    renderHistory();
+  }
+}
+
+async function loadHistoryPageForDecorations(commit: string) {
+  if (!repo || !snapshot) return;
+  const offset = commits.findIndex(item => item.id === commit);
+  if (offset === -1) return;
+  const page = await rpc.request.history({ id: repo.id, head: snapshot.head, offset, filter });
+  if (page.commits[0]?.id === commit) commits[offset] = inspected = page.commits[0];
+  renderHistory();
+}
+
+function renderPatch(text: string, selection?: { change: Change; preview: DiffPreview }, target = patch) {
+  const content = document.createDocumentFragment();
+  let index = 0;
+  let selectLine: ((row: HTMLSpanElement, line: number) => void) | undefined;
+  let lineIndex = 0;
+  const lineSupport = text.split(/(?=^@@ )/m).slice(1).map(hunk => !hunk.includes("\n\\"));
+  for (const line of text.split("\n")) {
+    const row = document.createElement("span");
+    if (index === 0 && /^(\+\+\+|---|diff |index )/.test(line)) row.className = "patch-header";
+    else if (line.startsWith("+")) row.className = "addition";
+    else if (line.startsWith("-")) row.className = "deletion";
+    else if (line.startsWith("@@")) row.className = "hunk";
+    row.textContent = line + "\n";
+    if (line.startsWith("@@ ")) {
+      selectLine = undefined;
+      lineIndex = 0;
+      const hunkIndex = index++;
+      if (selection?.preview.version && hunkIndex < selection.preview.hunkCount) {
+        const { change, preview } = selection;
+        const chosen = new Set<number>();
+        const button = document.createElement("button");
+        const lineButton = document.createElement("button");
+        button.className = "secondary hunk-action";
+        button.textContent = change.staged ? "Unstage hunk" : "Stage hunk";
+        button.setAttribute("aria-label", `${button.textContent} ${hunkIndex + 1}`);
+        button.disabled = busy;
+        const apply = (lines?: number[]) => void perform(async () => {
+          if (!repo || !preview.version) return;
+          const scroll = patch.scrollTop;
+          const request = { id: repo.id, path: change.path, staged: change.staged, version: preview.version, index: hunkIndex };
+          try {
+            const next = lines ? await rpc.request.stageLines({ ...request, lines }) : await rpc.request.stageHunk(request);
+            await applySnapshot(next);
+            patch.scrollTop = scroll;
+          } catch (error) {
+            await refresh().catch(() => {});
+            throw error;
+          }
+        });
+        button.onclick = () => apply();
+        row.prepend(button);
+        if (lineSupport[hunkIndex]) {
+          lineButton.className = "secondary line-action";
+          lineButton.textContent = change.staged ? "Unstage selected lines" : "Stage selected lines";
+          lineButton.disabled = true;
+          lineButton.onclick = () => apply([...chosen]);
+          row.insertBefore(lineButton, button.nextSibling);
+          selectLine = (target, position) => {
+            const checkbox = document.createElement("input");
+            checkbox.type = "checkbox";
+            checkbox.disabled = busy;
+            checkbox.setAttribute("aria-label", `Select ${target.textContent?.startsWith("+") ? "added" : "removed"} line ${position + 1} in hunk ${hunkIndex + 1}`);
+            checkbox.onchange = () => {
+              if (checkbox.checked) chosen.add(position);
+              else chosen.delete(position);
+              lineButton.dataset.selected = String(chosen.size > 0);
+              lineButton.disabled = busy || chosen.size === 0;
+            };
+            target.prepend(checkbox);
+          };
+        }
+      }
+    } else if (index > 0) {
+      if (/^[+-]/.test(line)) selectLine?.(row, lineIndex);
+      lineIndex++;
+    }
+    content.append(row);
+  }
+  target.replaceChildren(content);
+  target.scrollTop = 0;
+  target.scrollLeft = 0;
+}
+
+async function showSelection() {
+  if (!repo) return;
+  stage.hidden = true;
+  resolveButton.hidden = true;
+  element("open-commit-actions").hidden = true;
+  patch.textContent = "";
+  const title = element("selection");
+  const meta = element("selection-meta");
+  if (showingHistory && inspected) {
+    title.textContent = inspected.subject || "(No subject)";
+    meta.textContent = `${inspected.id.slice(0, 8)} · ${inspected.author}`;
+    renderPatch(await rpc.request.inspect({ id: repo.id, commit: inspected.id }));
+    element("open-commit-actions").hidden = false;
+  } else if (!showingHistory && selected) {
+    title.textContent = selected.path;
+    meta.textContent = selected.conflict ? "Unmerged" : selected.staged ? "Staged" : "Unstaged";
+    const preview = await rpc.request.diff({ id: repo.id, path: selected.path, staged: selected.staged });
+    renderPatch(preview.text || "No textual diff available.", { change: selected, preview });
+    stage.textContent = selected.staged ? "Unstage file" : "Stage file";
+    stage.hidden = Boolean(selected.conflict);
+    resolveButton.hidden = !selected.conflict;
+  } else {
+    title.textContent = showingHistory ? "Commit details" : "Diff";
+    meta.textContent = "";
+    renderPatch(showingHistory ? "Select a commit to inspect it." : "Your working tree is clean.");
+  }
+}
+
+async function applySnapshot(next: Snapshot) {
+  if (snapshot?.head !== next.head || snapshot.branch !== next.branch) resetHistory();
+  snapshot = next;
+  renderOperation();
+  element("branch").textContent = next.branch;
+  commitButton.textContent = next.merging ? "Commit merge" : "Commit staged files";
+  element("tracking").textContent = next.upstream
+    ? `${next.branch} → ${next.upstream} · ${next.ahead} ahead · ${next.behind} behind`
+    : `${next.branch} has no upstream branch.`;
+  element("push").hidden = !next.upstream;
+  element("pull").hidden = !next.upstream;
+  element("merge-upstream").hidden = !next.upstream || next.ahead === 0 || next.behind === 0;
+  element("publish").hidden = Boolean(next.upstream) || next.detached || !next.head;
+  element("count").textContent = String(next.changes.length);
+  selected = next.changes.find(change => matches(change, selected))
+    ?? next.changes.find(change => change.path === selected?.path)
+    ?? next.changes[0];
+  renderChanges(next.changes);
+  if (showingHistory && !commits.length) await loadHistory();
+  await showSelection();
+}
+
+function currentSequencedOperation(): SequencedOperation | null {
+  const operation = snapshot?.operation;
+  return operation === "cherry-pick" || operation === "revert" || operation === "rebase" ? operation : null;
+}
+
+function renderOperation() {
+  const operation = currentSequencedOperation();
+  element("operation-banner").hidden = showingHistory || !operation;
+  element("commit-form").hidden = showingHistory || Boolean(operation);
+  if (!operation) return;
+  const label = { "cherry-pick": "Cherry-pick", revert: "Revert", rebase: "Rebase" }[operation];
+  element("operation-label").textContent = `${label} in progress`;
+}
+
+function resetHistory() {
+  filter.anchor = undefined;
+  commits = [];
+  inspected = undefined;
+  more = false;
+}
+
+async function refresh() {
+  if (!repo) return;
+  await applySnapshot(await rpc.request.status({ id: repo.id }));
+  await loadReferences();
+}
+
+element("open").onclick = element("welcome-open").onclick = () => void openRepository();
+element("open-recent").onclick = () => void perform(async () => {
+  recentDialog.showModal();
+  renderRecents(await rpc.request.recents(undefined));
+});
+element("close-recent").onclick = () => recentDialog.close();
+recentDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element("open-compare").onclick = () => void perform(async () => {
+  if (!repo) return;
+  const refs = await rpc.request.comparisonRefs({ id: repo.id });
+  compareRef.replaceChildren(new Option("Select a reference…", ""), ...refs.map(ref => new Option(ref.label, ref.ref)));
+  element("compare-result").hidden = true;
+  element("compare-toolbar").hidden = true;
+  rebaseForm.hidden = true;
+  element("compare-summary").textContent = "";
+  compareDialog.showModal();
+});
+element("close-compare").onclick = () => compareDialog.close();
+compareDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("compare-form").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !compareRef.value) return;
+    const selectedRef = compareRef.selectedOptions[0];
+    compared = null;
+    element("compare-result").hidden = true;
+    element("compare-toolbar").hidden = true;
+    rebaseForm.hidden = true;
+    element("compare-summary").textContent = "";
+    const comparison = await rpc.request.compare({ id: repo.id, ref: selectedRef.value });
+    compared = { ref: selectedRef.value, label: selectedRef.text, head: comparison.head, target: comparison.target };
+    await renderComparison(comparison);
+  });
+};
+
+async function renderComparison(comparison: Comparison) {
+  if (!repo) return;
+  const id = repo.id;
+  const list = element("compare-files");
+  list.replaceChildren();
+  comparePatch.replaceChildren();
+  const reference = compared?.label ?? "";
+  element("compare-summary").textContent =
+    `${snapshot?.branch} compared with ${reference} · ${comparison.ahead} ahead · ${comparison.behind} behind · ${comparison.files.length} changed ${comparison.files.length === 1 ? "file" : "files"} since the common ancestor`;
+  element("compare-result").hidden = !comparison.files.length;
+  element("compare-toolbar").hidden = false;
+  const first = comparison.files[0];
+  if (!first) return;
+  async function showFile(file: Change) {
+    const diff = await rpc.request.comparisonDiff({ id, base: comparison.base, head: comparison.head, file });
+    renderPatch(diff || "No textual diff available.", undefined, comparePatch);
+  }
+  for (const file of comparison.files) {
+    const button = document.createElement("button");
+    button.className = "file row";
+    button.setAttribute("aria-pressed", String(file === first));
+    button.title = file.original ? `${file.original} → ${file.path}` : file.path;
+    const code = document.createElement("span");
+    code.className = "status status-" + file.code;
+    code.textContent = file.code;
+    const name = document.createElement("span");
+    name.className = "filename";
+    name.textContent = file.path;
+    button.append(code, name);
+    button.onclick = () => void perform(async () => {
+      await showFile(file);
+      list.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+      button.setAttribute("aria-pressed", "true");
+    });
+    list.append(button);
+  }
+  await showFile(first);
+}
+element("open-rebase").onclick = () => {
+  if (!compared || !snapshot || !canMerge()) return;
+  rebaseForm.reset();
+  element("compare-error").hidden = true;
+  element("rebase-target").textContent = `Replay commits from ${snapshot.branch} onto ${compared.label}.`;
+  rebaseForm.hidden = false;
+  rebaseForm.querySelector("input")?.focus();
+};
+element("cancel-rebase").onclick = () => {
+  rebaseForm.hidden = true;
+  element("open-rebase").focus();
+};
+rebaseForm.onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !snapshot || !compared) return;
+    const { ref, head, target } = compared;
+    const next = await rpc.request.rebase({ id: repo.id, branch: snapshot.branch, ref, head, target });
+    compareDialog.close();
+    if (next.operation === "rebase") {
+      setTab(false);
+      selected = next.changes.find(change => change.conflict);
+    }
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+element("open-clone").onclick = () => {
+  element("clone-error").hidden = true;
+  cloneDialog.showModal();
+};
+element("close-clone").onclick = () => cloneDialog.close();
+cloneDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("clone-form").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    const source = element<HTMLInputElement>("clone-source").value.trim();
+    const folder = element<HTMLInputElement>("clone-folder").value.trim();
+    if (!source || !folder) throw new Error("Enter a repository URL or path and a folder name.");
+    cloneStatus.textContent = "Waiting for destination or clone to finish…";
+    try {
+      const next = await rpc.request.clone({ source, folder });
+      if (!next) return;
+      element<HTMLFormElement>("clone-form").reset();
+      cloneDialog.close();
+      await enterRepository(next);
+    } finally {
+      cloneStatus.textContent = "";
+    }
+  });
+};
+element("refresh").onclick = () => void perform(async () => {
+  if (showingHistory) resetHistory();
+  await refresh();
+});
+branchPicker.onchange = () => {
+  const branch = branchPicker.value;
+  branchPicker.value = "";
+  void perform(async () => {
+    if (!repo || !branch) return;
+    if (branch === ":manage") {
+      await refresh();
+      branchDialog.showModal();
+      return;
+    }
+    await applySnapshot(await rpc.request.switchBranch({ id: repo.id, branch }));
+    await loadReferences();
+  });
+};
+function canMerge() {
+  return Boolean(snapshot?.head && !snapshot.detached && !snapshot.operation && !snapshot.changes.length);
+}
+element("close-branches").onclick = () => branchDialog.close();
+branchDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("create-branch").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const field = element<HTMLInputElement>("new-branch");
+    const next = await rpc.request.createBranch({ id: repo.id, branch: field.value.trim() });
+    field.value = "";
+    branchDialog.close();
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+element<HTMLFormElement>("rename-branch").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !snapshot) return;
+    const input = element<HTMLInputElement>("renamed-branch");
+    const next = await rpc.request.renameBranch({ id: repo.id, branch: snapshot.branch, name: input.value.trim() });
+    input.value = "";
+    branchDialog.close();
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+element<HTMLFormElement>("delete-branch").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const branch = element<HTMLSelectElement>("delete-branch-name").value;
+    if (!branch) return;
+    await rpc.request.deleteBranch({ id: repo.id, branch });
+    element<HTMLFormElement>("delete-branch").reset();
+    branchDialog.close();
+    if (showingHistory) resetHistory();
+    await refresh();
+  });
+};
+element<HTMLFormElement>("merge-branch").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !mergeTarget.value) return;
+    const next = await rpc.request.mergeBranch({ id: repo.id, branch: mergeTarget.value });
+    branchDialog.close();
+    if (next.changes.some(change => change.conflict)) {
+      setTab(false);
+      selected = next.changes.find(change => change.conflict);
+    }
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+element<HTMLFormElement>("abort-merge").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const next = await rpc.request.abortMerge({ id: repo.id });
+    element<HTMLFormElement>("abort-merge").reset();
+    branchDialog.close();
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+resolveButton.onclick = () => void perform(async () => {
+  if (!repo || !selected?.conflict) return;
+  const editor = await rpc.request.conflictText({ id: repo.id, path: selected.path });
+  resolutionVersion = editor?.version ?? null;
+  resolutionText.value = editor?.text ?? "";
+  element("edit-resolution").hidden = !editor;
+  element("resolution-path").textContent = selected.path;
+  element("resolve-ours").hidden = !snapshot?.operation;
+  element("resolve-theirs").hidden = !snapshot?.operation;
+  element("resolve-ours").textContent = snapshot?.operation === "rebase" ? "Use rebased base version" : "Use current branch version";
+  element("resolve-theirs").textContent = snapshot?.operation === "rebase" ? "Use replayed commit version" : "Use incoming version";
+  resolutionError.hidden = true;
+  resolutionDialog.showModal();
+});
+element("close-resolution").onclick = () => resolutionDialog.close();
+resolutionDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("edit-resolution").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !selected?.conflict || !resolutionVersion) return;
+    const next = await rpc.request.saveResolution({
+      id: repo.id, path: selected.path, text: resolutionText.value, version: resolutionVersion,
+    });
+    resolutionDialog.close();
+    await applySnapshot(next);
+  });
+};
+for (const choice of ["mark", "ours", "theirs"] as const) {
+  element("resolve-" + choice).onclick = () => void perform(async () => {
+    if (!repo || !selected?.conflict) return;
+    const next = await rpc.request.resolve({ id: repo.id, path: selected.path, choice });
+    resolutionDialog.close();
+    await applySnapshot(next);
+  });
+}
+element("open-commit-actions").onclick = () => {
+  if (!snapshot || !inspected) return;
+  element("commit-actions-error").hidden = true;
+  element("commit-action-description").textContent = `${inspected.id.slice(0, 8)} · ${inspected.subject} → ${snapshot.branch}`;
+  element("commit-action-blocked").hidden = canMerge();
+  const merge = inspected.parents.length > 1;
+  element("mainline-label").hidden = mainline.hidden = element("mainline-help").hidden = !merge;
+  mainline.replaceChildren(new Option("Select a parent…", ""), ...inspected.parents.map((parent, index) =>
+    new Option(`Parent ${index + 1} · ${parent.slice(0, 8)}`, String(index + 1))));
+  commitActionsDialog.showModal();
+  setBusy(busy);
+};
+element("close-commit-actions").onclick = () => commitActionsDialog.close();
+commitActionsDialog.oncancel = event => { if (busy) event.preventDefault(); };
+mainline.onchange = () => setBusy(busy);
+element<HTMLFormElement>("create-tag").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !inspected) return;
+    const commit = inspected.id;
+    await rpc.request.createTag({
+      id: repo.id, commit, tag: element<HTMLInputElement>("tag-name").value.trim(),
+      message: element<HTMLInputElement>("tag-message").value,
+    });
+    element<HTMLFormElement>("create-tag").reset();
+    commitActionsDialog.close();
+    // Keep the inspected row and update its decoration without discarding older pages.
+    await loadHistoryPageForDecorations(commit);
+    await showSelection();
+  });
+};
+for (const action of commitActions) {
+  element("commit-action-" + action).onclick = () => void perform(async () => {
+    if (!repo || !snapshot || !inspected) return;
+    let next: Snapshot;
+    try {
+      next = await rpc.request.applyCommit({
+        id: repo.id, action, branch: snapshot.branch, commit: inspected.id,
+        parent: mainline.value ? Number(mainline.value) : undefined,
+      });
+    } catch (error) {
+      await refresh().catch(() => {});
+      if (snapshot?.operation === action) {
+        commitActionsDialog.close();
+        setTab(false);
+        await showSelection();
+      }
+      throw error;
+    }
+    commitActionsDialog.close();
+    if (next.operation === action) {
+      setTab(false);
+      selected = next.changes.find(change => change.conflict);
+    }
+    await applySnapshot(next);
+  });
+}
+element("continue-operation").onclick = () => void perform(async () => {
+  const action = currentSequencedOperation();
+  if (!repo || !action) return;
+  await applySnapshot(await rpc.request.finishOperation({ id: repo.id, action, control: "continue" }));
+  await loadReferences();
+});
+function confirmOperationControl(control: Exclude<OperationControl, "continue">) {
+  operationControl = control;
+  const skip = control === "skip";
+  element("abort-operation-title").textContent = skip ? "Skip current commit" : "Abort Git operation";
+  element("abort-operation-confirmation").textContent = skip
+    ? "Skip this commit and discard its pending changes" : "Discard changes made during this operation";
+  element("abort-operation-submit").textContent = skip ? "Skip commit" : "Abort operation";
+  element("abort-operation-error").hidden = true;
+  element<HTMLFormElement>("abort-operation-form").reset();
+  abortOperationDialog.showModal();
+}
+element("open-abort-operation").onclick = () => confirmOperationControl("abort");
+element("open-skip-operation").onclick = () => confirmOperationControl("skip");
+element("close-abort-operation").onclick = () => abortOperationDialog.close();
+abortOperationDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("abort-operation-form").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    const action = currentSequencedOperation();
+    if (!repo || !action) return;
+    const next = await rpc.request.finishOperation({ id: repo.id, action, control: operationControl });
+    abortOperationDialog.close();
+    await applySnapshot(next);
+    await loadReferences();
+  });
+};
+worktreePicker.onchange = () => {
+  const path = worktreePicker.value;
+  worktreePicker.value = "";
+  void perform(async () => {
+    if (repo && path) await enterRepository(await rpc.request.openWorktree({ id: repo.id, path }));
+  });
+};
+element("manage-worktrees").onclick = () => void perform(async () => {
+  await loadReferences();
+  if (!snapshot?.head && removeWorktree.hidden) {
+    throw new Error("Create the first commit before adding a linked worktree.");
+  }
+  worktreeDialog.showModal();
+});
+element("close-worktrees").onclick = () => worktreeDialog.close();
+worktreeDialog.oncancel = event => { if (busy) event.preventDefault(); };
+createWorktree.onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const branch = element<HTMLInputElement>("worktree-branch").value.trim();
+    const folder = element<HTMLInputElement>("worktree-folder").value.trim();
+    if (!branch || !folder) throw new Error("Enter a branch name and folder name.");
+    const next = await rpc.request.createWorktree({ id: repo.id, branch, folder });
+    if (!next) return;
+    createWorktree.reset();
+    worktreeDialog.close();
+    await enterRepository(next);
+  });
+};
+removeWorktree.onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !removeTarget.value) return;
+    await rpc.request.removeWorktree({ id: repo.id, path: removeTarget.value });
+    await refresh();
+    worktreeDialog.close();
+  });
+};
+element("open-sync").onclick = () => void perform(async () => {
+  await refresh();
+  syncStatus.textContent = "";
+  syncDialog.showModal();
+});
+element("close-sync").onclick = () => syncDialog.close();
+syncDialog.oncancel = event => { if (busy) event.preventDefault(); };
+const syncMessages: Record<RemoteAction, [string, string]> = {
+  fetch: ["Fetching…", "Fetch complete."],
+  pull: ["Pulling…", "Pull complete."],
+  "merge-upstream": ["Fetching and merging…", "Upstream merged."],
+  push: ["Pushing…", "Push complete."],
+  publish: ["Publishing branch…", "Branch published."],
+};
+for (const action of Object.keys(syncMessages) as RemoteAction[]) {
+  element(action).onclick = () => void perform(async () => {
+    if (!repo || !snapshot) return;
+    syncStatus.textContent = syncMessages[action][0];
+    try {
+      const next = await rpc.request.sync({ id: repo.id, action, remote: remotePicker.value, branch: snapshot.branch });
+      const conflict = next.changes.find(change => change.conflict);
+      if (action === "merge-upstream" && conflict) {
+        syncDialog.close();
+        setTab(false);
+        selected = conflict;
+      }
+      await applySnapshot(next);
+      syncStatus.textContent = syncMessages[action][1];
+    } catch (error) {
+      syncStatus.textContent = "";
+      await refresh().catch(() => {});
+      throw error;
+    }
+  });
+}
+element<HTMLFormElement>("add-remote").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const name = element<HTMLInputElement>("remote-name").value.trim();
+    const url = element<HTMLInputElement>("remote-url").value.trim();
+    await rpc.request.addRemote({ id: repo.id, name, url });
+    element<HTMLFormElement>("add-remote").reset();
+    await loadReferences();
+    remotePicker.value = name;
+    syncStatus.textContent = `Remote ${name} added.`;
+  });
+};
+async function loadStashes() {
+  if (!repo) return;
+  const selectedStash = stashPicker.value;
+  const stashes = await rpc.request.stashes({ id: repo.id });
+  stashPicker.replaceChildren(new Option("Select a stash…", ""),
+    ...stashes.map(stash => new Option(`${stash.label} · ${stash.subject}`, stash.id)));
+  if (stashes.some(stash => stash.id === selectedStash)) stashPicker.value = selectedStash;
+  element("apply-stash").hidden = stashes.length === 0;
+}
+element("show-stashes").onclick = () => void perform(async () => {
+  await loadStashes();
+  stashStatus.textContent = "";
+  stashDialog.showModal();
+});
+element("close-stash").onclick = () => stashDialog.close();
+stashDialog.oncancel = event => { if (busy) event.preventDefault(); };
+stashPicker.onchange = stashUntracked.onchange = () => setBusy(busy);
+element<HTMLFormElement>("save-stash").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo) return;
+    const field = element<HTMLInputElement>("stash-message");
+    const next = await rpc.request.saveStash({ id: repo.id, message: field.value, untracked: stashUntracked.checked });
+    field.value = "";
+    await applySnapshot(next);
+    await loadStashes();
+    stashStatus.textContent = "Stash saved.";
+  });
+};
+element<HTMLFormElement>("apply-stash").onsubmit = event => {
+  event.preventDefault();
+  void perform(async () => {
+    if (!repo || !stashPicker.value) return;
+    stashStatus.textContent = "";
+    try {
+      const next = await rpc.request.applyStash({ id: repo.id, stash: stashPicker.value });
+      await applySnapshot(next);
+      stashStatus.textContent = "Stash applied.";
+    } catch (error) {
+      await refresh().catch(() => {});
+      throw error;
+    }
+  });
+};
+window.addEventListener("focus", () => {
+  if (repo && ![...dialogs.keys()].some(dialog => dialog.open)) void perform(refresh);
+});
+window.addEventListener("keydown", event => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "o") {
+    event.preventDefault();
+    void openRepository();
+  }
+});
+changesTab.onclick = () => void perform(async () => {
+  setTab(false);
+  await showSelection();
+});
+historyTab.onclick = () => void perform(async () => {
+  setTab(true);
+  if (!commits.length) await loadHistory();
+  else renderHistory();
+  await showSelection();
+});
+function searchHistory() {
+  return perform(async () => {
+    filter = { query: historyQuery.value.trim(), allBranches: historyBranches.checked };
+    resetHistory();
+    await loadHistory();
+    await showSelection();
+  });
+}
+historyFilter.onsubmit = event => {
+  event.preventDefault();
+  void searchHistory();
+};
+historyBranches.onchange = () => void searchHistory();
+stage.onclick = () => void perform(async () => {
+  if (!repo || !selected) return;
+  await applySnapshot(await rpc.request.stage({ id: repo.id, path: selected.path, staged: selected.staged }));
+});
+message.oninput = () => setBusy(busy);
+element<HTMLFormElement>("commit-form").onsubmit = event => {
+  event.preventDefault();
+  if (commitButton.disabled) return;
+  void perform(async () => {
+    if (!repo) return;
+    const draft = message.value;
+    message.readOnly = true;
+    try {
+      const next = await rpc.request.commit({ id: repo.id, message: draft });
+      message.value = "";
+      await applySnapshot(next);
+    } finally {
+      message.readOnly = false;
+    }
+  });
+};
