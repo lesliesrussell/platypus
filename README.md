@@ -1,35 +1,10 @@
 # Platypus
 
-Platypus is a desktop Git client built with Bun, TypeScript, and Electrobun.
-
-- Open or clone a repository and reopen it from **Recent…**.
-- Review staged and unstaged changes. Stage groups, whole files, or selected hunks and lines in supported text diffs.
-- Browse and search the commit graph, cherry-pick or revert a commit, and create lightweight or annotated tags.
-- In **Manage branches…**, rewrite up to 100 recent first-parent commits, including the root. Reorder, squash, and fix up within linear segments, or reword a merge commit while preserving its parents.
-- Use **Files…** to see a tracked file's history across renames and blame at a selected commit.
-- Create, switch, rename, merge, and delete merged local branches. Compare the current branch with a branch or tag and rebase onto that reference.
-- Resolve conflicts in the text editor, choose a side, or stage a resolution edited outside the app. Continue, skip, or abort a paused cherry-pick, revert, or rebase.
-- Use **Check merge conflicts** in Compare to preview a merge of the two committed branch tips. The preview leaves the index and working tree intact.
-- Comparing refs automatically forecasts conflicts. While a repository is open, Platypus checks all its linked worktrees for unresolved files and all local branches with upstreams for predicted merge conflicts on refresh and every 30 seconds. It uses locally available refs.
-- Start feature, release, or hotfix branches from a selected base in **Manage branches…**. Guided finish saves its progress per worktree, pauses for conflicts, and creates an annotated release or hotfix tag on the primary target's merge after both target merges are complete.
-- In **Files… → Git LFS**, check status, enable Git LFS for a repository, track or untrack patterns, and pull objects. Install the Git LFS executable with `brew install git-lfs` to use these controls.
-- Save staged and unstaged changes in a stash and reapply them to a clean checkout.
-- Add a remote, fetch, fast-forward pull, push to the upstream, or publish a branch through **Sync…**. When local and upstream histories diverge, you can explicitly fetch and merge. Authentication uses Git's configured credential helpers or SSH setup.
-
-## Develop on macOS
-
-Install Bun, Git, and Just. Then run:
-
-```sh
-just setup
-just dev
-```
-
-Use **Open repository…** to select a working tree. Run `just check` for TypeScript checks, `just test` for Git integration tests, and `just build` to create a local app bundle under `build/`.
+Platypus is a local-first Git client for Apple Silicon Macs, built with Bun, TypeScript, and Electrobun. It opens directly into a workspace with the repository tree on the left, the commit graph in the center, and working changes and commit controls on the right. Selecting a file or commit opens its diff below the graph. Action buttons use Unicode icons with hover labels and accessible names.
 
 ## Install with Homebrew
 
-On Apple Silicon macOS, use GitHub credentials with read access to the [private Platypus tap](https://github.com/lesliesrussell/homebrew-platypus):
+Use Git credentials with read access to the private tap, then run:
 
 ```sh
 brew tap lesliesrussell/platypus
@@ -37,29 +12,24 @@ brew trust --cask lesliesrussell/platypus/platypus
 brew install --cask lesliesrussell/platypus/platypus
 ```
 
-Open **Platypus** from Applications. For later versions, run `brew update` and `brew upgrade --cask lesliesrussell/platypus/platypus`.
+Open **Platypus** from Applications. The hosted cask serves the published build. Use the local development cask to try changes from this checkout. See [installation, upgrades, and local builds](docs/homebrew.md).
 
-### Install a development build with Homebrew
+## Use Platypus
 
-To build and install the current source checkout locally:
+- Open, clone, or reopen a repository. Browse branches, tags, worktrees, file history and blame, and the searchable commit graph.
+- Review diffs, stage files or select hunks and lines, save and restore stashes, and commit. Manage Git LFS patterns and objects from **Files…**.
+- Compare refs, forecast and resolve conflicts, and manage branch workflows with interactive rebase, cherry-pick, revert, and guided Gitflow finish.
+- Fetch, fast-forward pull, push, or publish a branch using Git's configured credential helpers or SSH setup.
+
+See the [desktop user guide](docs/user-guide.md) for the workspace layout, icon reference, and workflow details.
+
+## Develop on macOS
+
+Install Bun, Git, and Just, then run:
 
 ```sh
 just setup
-just package-homebrew
-brew tap lesliesrussell/platypus-local "$PWD/artifacts/homebrew/tap"
-brew trust --cask lesliesrussell/platypus-local/platypus
-brew install --cask lesliesrussell/platypus-local/platypus
+just dev
 ```
 
-Open **Platypus** from Applications. To install a new build from this checkout, run `just package-homebrew`, then:
-
-```sh
-git -C "$(brew --repo lesliesrussell/platypus-local)" pull --ff-only
-brew reinstall --cask lesliesrussell/platypus-local/platypus
-```
-
-Run `brew uninstall --cask platypus` to remove the app. The local build requires no Apple Developer ID.
-
-Use **Worktrees** to create a linked checkout on a new branch or remove an inactive linked checkout. Git protects worktrees with local changes, and removal keeps the branch.
-
-See the [desktop roadmap](docs/desktop-roadmap.md) for the initial milestone and subsequent work.
+See the [developer guide](docs/development.md) for checks, packaging, and repository conventions, and the [desktop roadmap](docs/desktop-roadmap.md) for current scope.
