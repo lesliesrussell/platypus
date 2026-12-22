@@ -3,6 +3,16 @@ import type { AppRPC, Change, Commit, Comparison, ConflictMonitor, DiffPreview, 
 import { drawGraph } from "./graph";
 
 const element = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+function labelIcon(button: HTMLElement, glyph: string, label: string) {
+  button.dataset.glyph = glyph;
+  button.title = label;
+  button.setAttribute("aria-label", label);
+}
+
+for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-glyph]")) {
+  labelIcon(button, button.dataset.glyph!, button.getAttribute("aria-label") ?? button.textContent!.trim());
+}
 const message = element<HTMLTextAreaElement>("message");
 const patch = element<HTMLPreElement>("patch");
 const stage = element<HTMLButtonElement>("stage");
@@ -191,8 +201,7 @@ function renderRecents(entries: RecentRepository[]) {
     });
     const forget = document.createElement("button");
     forget.className = "secondary";
-    forget.textContent = "Forget";
-    forget.setAttribute("aria-label", "Forget " + entry.name);
+    labelIcon(forget, "−", "Forget " + entry.name);
     forget.disabled = busy;
     forget.onclick = () => void perform(async () => renderRecents(await rpc.request.forgetRecent({ path: entry.path })));
     row.append(open, forget);
@@ -360,7 +369,7 @@ function renderChanges(changes: Change[]) {
     if (paths.length > 1) {
       const action = document.createElement("button");
       action.className = "secondary stage-group";
-      action.textContent = staged ? "Unstage all" : "Stage all";
+      labelIcon(action, staged ? "⇈" : "⇊", staged ? "Unstage all" : "Stage all");
       action.disabled = busy;
       action.onclick = () => void perform(async () => {
         if (!repo) return;
@@ -438,7 +447,7 @@ function renderHistory() {
   if (more) {
     const button = document.createElement("button");
     button.className = "secondary load";
-    button.textContent = "Load older commits";
+    labelIcon(button, "↓", "Load older commits");
     button.onclick = () => void perform(loadHistory);
     historyList.append(button);
   }
@@ -491,8 +500,8 @@ function renderPatch(text: string, selection?: { change: Change; preview: DiffPr
         const button = document.createElement("button");
         const lineButton = document.createElement("button");
         button.className = "secondary hunk-action";
-        button.textContent = change.staged ? "Unstage hunk" : "Stage hunk";
-        button.setAttribute("aria-label", `${button.textContent} ${hunkIndex + 1}`);
+        labelIcon(button, change.staged ? "↑" : "↓",
+          `${change.staged ? "Unstage" : "Stage"} hunk ${hunkIndex + 1}`);
         button.disabled = busy;
         const apply = (lines?: number[]) => void perform(async () => {
           if (!repo || !preview.version) return;
@@ -511,7 +520,7 @@ function renderPatch(text: string, selection?: { change: Change; preview: DiffPr
         row.prepend(button);
         if (lineSupport[hunkIndex]) {
           lineButton.className = "secondary line-action";
-          lineButton.textContent = change.staged ? "Unstage selected lines" : "Stage selected lines";
+          labelIcon(lineButton, change.staged ? "↥" : "↧", change.staged ? "Unstage selected lines" : "Stage selected lines");
           lineButton.disabled = true;
           lineButton.onclick = () => apply([...chosen]);
           row.insertBefore(lineButton, button.nextSibling);
@@ -561,7 +570,7 @@ async function showSelection() {
     meta.textContent = selected.conflict ? "Unmerged" : selected.staged ? "Staged" : "Unstaged";
     const preview = await rpc.request.diff({ id: repo.id, path: selected.path, staged: selected.staged });
     renderPatch(preview.text || "No textual diff available.", { change: selected, preview });
-    stage.textContent = selected.staged ? "Unstage file" : "Stage file";
+    labelIcon(stage, selected.staged ? "↑" : "↓", selected.staged ? "Unstage file" : "Stage file");
     stage.hidden = Boolean(selected.conflict);
     resolveButton.hidden = !selected.conflict;
   } else {
@@ -577,7 +586,7 @@ async function applySnapshot(next: Snapshot) {
   renderFlowFinish(flowFinishPlan);
   renderOperation();
   element("branch").textContent = next.branch;
-  commitButton.textContent = next.merging ? "Commit merge" : "Commit staged files";
+  labelIcon(commitButton, "✓", next.merging ? "Commit merge" : "Commit staged files");
   element("tracking").textContent = next.upstream
     ? `${next.branch} → ${next.upstream} · ${next.ahead} ahead · ${next.behind} behind`
     : `${next.branch} has no upstream branch.`;
@@ -631,7 +640,7 @@ function renderConflictMonitor({ alerts, unavailable }: ConflictMonitor) {
     section.append(title, paths);
     if (alert.worktree && alert.worktree !== repo?.path) {
       const open = document.createElement("button");
-      open.textContent = "Open worktree";
+      labelIcon(open, "↗", "Open worktree " + alert.worktree);
       open.className = "secondary";
       open.disabled = busy;
       open.onclick = () => void perform(async () => {
@@ -1023,7 +1032,7 @@ function renderRewrite() {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "secondary";
-      button.textContent = label;
+      labelIcon(button, offset < 0 ? "↑" : "↓", label + " " + step.subject);
       button.onclick = () => {
         if (!rewritePlan || busy) return;
         rewritePlan.steps.splice(index, 1);
@@ -1137,8 +1146,8 @@ resolveButton.onclick = () => void perform(async () => {
   element("resolution-path").textContent = selected.path;
   element("resolve-ours").hidden = !snapshot?.operation;
   element("resolve-theirs").hidden = !snapshot?.operation;
-  element("resolve-ours").textContent = snapshot?.operation === "rebase" ? "Use rebased base version" : "Use current branch version";
-  element("resolve-theirs").textContent = snapshot?.operation === "rebase" ? "Use replayed commit version" : "Use incoming version";
+  labelIcon(element("resolve-ours"), "←", snapshot?.operation === "rebase" ? "Use rebased base version" : "Use current branch version");
+  labelIcon(element("resolve-theirs"), "→", snapshot?.operation === "rebase" ? "Use replayed commit version" : "Use incoming version");
   resolutionError.hidden = true;
   resolutionDialog.showModal();
 });
@@ -1232,7 +1241,7 @@ function confirmOperationControl(control: Exclude<OperationControl, "continue">)
   element("abort-operation-title").textContent = skip ? "Skip current commit" : "Abort Git operation";
   element("abort-operation-confirmation").textContent = skip
     ? "Skip this commit and discard its pending changes" : "Discard changes made during this operation";
-  element("abort-operation-submit").textContent = skip ? "Skip commit" : "Abort operation";
+  labelIcon(element("abort-operation-submit"), skip ? "⇥" : "⊘", skip ? "Skip commit" : "Abort operation");
   element("abort-operation-error").hidden = true;
   element<HTMLFormElement>("abort-operation-form").reset();
   abortOperationDialog.showModal();

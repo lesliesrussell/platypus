@@ -13,35 +13,35 @@
     <div class="context"><strong id="repository"></strong><span id="branch"></span></div>
     <select id="branch-picker" aria-label="Switch local branch" hidden></select>
     <select id="worktree-picker" aria-label="Open linked worktree" hidden></select>
-    <button id="manage-worktrees" class="secondary" hidden>Worktrees</button>
-    <button id="open-sync" class="secondary" hidden>Sync…</button>
-    <button id="refresh" class="secondary" hidden>Refresh</button>
-    <button id="open-recent" class="secondary">Recent…</button>
-    <button id="open-clone" class="secondary">Clone…</button>
-    <button id="open">Open repository…</button>
+    <button id="manage-worktrees" class="secondary" hidden data-glyph="⊞">Worktrees</button>
+    <button id="open-sync" class="secondary" hidden data-glyph="⇅">Sync…</button>
+    <button id="refresh" class="secondary" hidden data-glyph="↻">Refresh</button>
+    <button id="open-recent" class="secondary" data-glyph="◷">Recent…</button>
+    <button id="open-clone" class="secondary" data-glyph="⧉">Clone…</button>
+    <button id="open" data-glyph="↗">Open repository…</button>
   </header>
   <div id="notice" role="alert" hidden></div>
-  <div id="upstream-warning" hidden><span id="conflict-summary" role="status"></span> <button id="show-conflict-monitor" class="secondary">View conflicts</button></div>
-  <div id="flow-progress" hidden><span id="flow-progress-text" role="status"></span> <button id="open-flow-finish" class="secondary">View Gitflow finish</button></div>
+  <div id="upstream-warning" hidden><span id="conflict-summary" role="status"></span> <button id="show-conflict-monitor" class="secondary" data-glyph="⚠︎">View conflicts</button></div>
+  <div id="flow-progress" hidden><span id="flow-progress-text" role="status"></span> <button id="open-flow-finish" class="secondary" data-glyph="⚑">View Gitflow finish</button></div>
   <dialog id="conflict-monitor-dialog" aria-labelledby="conflict-monitor-title">
-    <header><h2 id="conflict-monitor-title">Repository conflicts</h2><button id="close-conflict-monitor" class="secondary">Close</button></header>
+    <header><h2 id="conflict-monitor-title">Repository conflicts</h2><button id="close-conflict-monitor" class="secondary" data-glyph="×">Close</button></header>
     <div id="conflict-monitor-error" class="dialog-error" role="alert" hidden></div>
     <div id="conflict-monitor-list"></div>
   </dialog>
   <dialog id="recent-dialog" aria-labelledby="recent-title">
-    <header><h2 id="recent-title">Recent repositories</h2><button id="close-recent" class="secondary">Close</button></header>
+    <header><h2 id="recent-title">Recent repositories</h2><button id="close-recent" class="secondary" data-glyph="×">Close</button></header>
     <div id="recent-error" class="dialog-error" role="alert" hidden></div>
     <div id="recent-list"></div>
   </dialog>
   <dialog id="clone-dialog" aria-labelledby="clone-title">
-    <header><h2 id="clone-title">Clone a repository</h2><button id="close-clone" class="secondary">Close</button></header>
+    <header><h2 id="clone-title">Clone a repository</h2><button id="close-clone" class="secondary" data-glyph="×">Close</button></header>
     <div id="clone-error" class="dialog-error" role="alert" hidden></div>
     <form id="clone-form">
       <label for="clone-source">Repository URL or path</label>
       <input id="clone-source" spellcheck="false" required>
       <label for="clone-folder">Folder name</label>
       <input id="clone-folder" required>
-      <button type="submit">Choose parent folder…</button>
+      <button type="submit" data-glyph="↗">Choose parent folder…</button>
       <p id="clone-status" role="status"></p>
     </form>
   </dialog>
@@ -49,9 +49,9 @@
     <aside class="repository-rail" aria-label="Repository navigation">
       <header class="pane-title">Repository</header>
       <nav aria-label="Repository views">
-        <button id="open-compare">Compare…</button>
-        <button id="open-files">Files…</button>
-        <button id="show-stashes">Stash…</button>
+        <button id="open-compare" data-glyph="⇄">Compare…</button>
+        <button id="open-files" data-glyph="▤">Files…</button>
+        <button id="show-stashes" data-glyph="▣">Stash…</button>
       </nav>
       <div id="repository-tree" class="sidebar-content"></div>
     </aside>
@@ -59,45 +59,45 @@
       <header class="pane-title">Commit history</header>
       <form id="history-filter">
         <label for="history-query" class="visually-hidden">Search commit messages</label>
-        <div><input id="history-query" type="search" placeholder="Search commit messages"><button type="submit" class="secondary">Search</button></div>
+        <div><input id="history-query" type="search" placeholder="Search commit messages"><button type="submit" class="secondary" data-glyph="⌕">Search</button></div>
         <label><input id="history-branches" type="checkbox"> Include all local branches</label>
       </form>
       <section id="history" class="sidebar-content" aria-label="Commit history"></section>
     <section id="detail" class="detail" aria-label="Diff" hidden>
-      <header><div><strong id="selection">Diff</strong><small id="selection-meta"></small></div><button id="stage" hidden></button><button id="open-resolution" hidden>Resolve conflict…</button><button id="open-commit-actions" class="secondary" hidden>Commit actions…</button><button id="close-detail" class="secondary" aria-label="Close details">Close</button></header>
+      <header><div><strong id="selection">Diff</strong><small id="selection-meta"></small></div><button id="stage" hidden></button><button id="open-resolution" hidden data-glyph="⚒︎">Resolve conflict…</button><button id="open-commit-actions" class="secondary" hidden data-glyph="⋯">Commit actions…</button><button id="close-detail" class="secondary" aria-label="Close details" data-glyph="×">Close</button></header>
       <pre id="patch" tabindex="0"></pre>
     </section>
     </section>
     <aside class="staging-pane" aria-label="Working changes">
-      <header class="pane-title staging-title"><button id="changes-tab" type="button">Working changes <span id="count"></span></button></header>
+      <header class="pane-title staging-title"><span>Working changes <span id="count"></span></span><button id="changes-tab" type="button" class="secondary" data-glyph="≡">Inspect changes</button></header>
       <section id="operation-banner" hidden aria-label="Git operation in progress">
         <strong id="operation-label"></strong>
         <div class="sync-actions">
-          <button id="continue-operation">Continue</button>
-          <button id="open-skip-operation" class="secondary">Skip commit…</button>
-          <button id="open-abort-operation" class="secondary">Abort…</button>
+          <button id="continue-operation" data-glyph="▷">Continue</button>
+          <button id="open-skip-operation" class="secondary" data-glyph="⇥">Skip commit…</button>
+          <button id="open-abort-operation" class="secondary" data-glyph="⊘">Abort…</button>
         </div>
       </section>
       <section id="changes" class="sidebar-content" aria-label="Changed files"></section>
       <form id="commit-form">
         <label for="message">Commit message</label>
         <textarea id="message" rows="3" placeholder="Summarize your changes" required></textarea>
-        <button id="commit" type="submit">Commit staged files</button>
+        <button id="commit" type="submit" data-glyph="✓">Commit staged files</button>
       </form>
     </aside>
   </main>
   <dialog id="compare-dialog" aria-labelledby="compare-title">
-    <header><h2 id="compare-title">Compare with current branch</h2><button id="close-compare" class="secondary">Close</button></header>
+    <header><h2 id="compare-title">Compare with current branch</h2><button id="close-compare" class="secondary" data-glyph="×">Close</button></header>
     <div id="compare-error" class="dialog-error" role="alert" hidden></div>
     <form id="compare-form">
       <label for="compare-ref">Branch or tag</label>
       <select id="compare-ref" required></select>
-      <button type="submit" class="secondary">Compare</button>
+      <button type="submit" class="secondary" data-glyph="⇄">Compare</button>
     </form>
     <div id="compare-toolbar" hidden>
       <p id="compare-summary" role="status"></p>
-      <button id="preview-merge" class="secondary">Check merge conflicts</button>
-      <button id="open-rebase" class="secondary">Rebase onto this reference…</button>
+      <button id="preview-merge" class="secondary" data-glyph="⚠︎">Check merge conflicts</button>
+      <button id="open-rebase" class="secondary" data-glyph="⤴">Rebase onto this reference…</button>
     </div>
     <pre id="merge-preview" aria-label="Merge preview" role="status" hidden></pre>
     <div id="compare-result" hidden>
@@ -108,25 +108,25 @@
       <p id="rebase-target"></p>
       <label><input type="checkbox" required> I understand that rebasing changes commit IDs</label>
       <div class="sync-actions">
-        <button id="cancel-rebase" type="button" class="secondary">Cancel</button>
-        <button type="submit">Rebase</button>
+        <button id="cancel-rebase" type="button" class="secondary" data-glyph="×">Cancel</button>
+        <button type="submit" data-glyph="⤴">Rebase</button>
       </div>
     </form>
   </dialog>
   <dialog id="file-dialog" aria-labelledby="file-title">
-    <header><h2 id="file-title">File history and blame</h2><button id="close-files" class="secondary">Close</button></header>
+    <header><h2 id="file-title">File history and blame</h2><button id="close-files" class="secondary" data-glyph="×">Close</button></header>
     <div id="file-error" class="dialog-error" role="alert" hidden></div>
     <form id="file-search">
       <label for="file-query">Find a tracked file</label>
       <input id="file-query" type="search">
-      <button type="submit" class="secondary">Find files</button>
+      <button type="submit" class="secondary" data-glyph="⌕">Find files</button>
     </form>
     <form id="file-history-form">
       <label for="file-picker">File</label>
       <select id="file-picker"></select>
       <div class="sync-actions">
-        <button id="file-history" type="button">History</button>
-        <button id="file-blame" type="button" class="secondary">Blame</button>
+        <button id="file-history" type="button" data-glyph="◷">History</button>
+        <button id="file-blame" type="button" class="secondary" data-glyph="≡">Blame</button>
       </div>
     </form>
     <pre id="file-output" aria-label="File details" tabindex="0"></pre>
@@ -136,18 +136,18 @@
         <label for="lfs-pattern">File pattern</label>
         <input id="lfs-pattern" placeholder="*.psd">
         <div class="sync-actions">
-          <button id="lfs-status" type="button" class="secondary">Status</button>
-          <button id="lfs-install" type="button" class="secondary">Enable in repository</button>
-          <button id="lfs-track" type="button">Track pattern</button>
-          <button id="lfs-untrack" type="button" class="secondary">Untrack pattern</button>
-          <button id="lfs-pull" type="button" class="secondary">Pull LFS objects</button>
+          <button id="lfs-status" type="button" class="secondary" data-glyph="≡">Status</button>
+          <button id="lfs-install" type="button" class="secondary" data-glyph="⚙︎">Enable in repository</button>
+          <button id="lfs-track" type="button" data-glyph="+">Track pattern</button>
+          <button id="lfs-untrack" type="button" class="secondary" data-glyph="−">Untrack pattern</button>
+          <button id="lfs-pull" type="button" class="secondary" data-glyph="↓">Pull LFS objects</button>
         </div>
       </form>
       <pre id="lfs-output" role="status" hidden></pre>
     </details>
   </dialog>
   <dialog id="worktree-dialog" aria-labelledby="worktree-title">
-    <header><h2 id="worktree-title">Manage worktrees</h2><button id="close-worktrees" class="secondary">Close</button></header>
+    <header><h2 id="worktree-title">Manage worktrees</h2><button id="close-worktrees" class="secondary" data-glyph="×">Close</button></header>
     <div id="worktree-error" role="alert" hidden></div>
     <form id="create-worktree">
       <label for="worktree-branch">New branch</label>
@@ -155,17 +155,17 @@
       <label for="worktree-folder">Folder name</label>
       <input id="worktree-folder" required placeholder="review-checkout">
       <p>The branch starts at the current commit. Choose where to put the new folder.</p>
-      <button type="submit">Choose parent folder…</button>
+      <button type="submit" data-glyph="↗">Choose parent folder…</button>
     </form>
     <form id="remove-worktree" hidden>
       <label for="remove-target">Worktree to remove</label>
       <select id="remove-target" required></select>
       <p>Git only removes a checkout it considers safe to remove. The branch is kept.</p>
-      <button type="submit" class="secondary">Remove selected worktree</button>
+      <button type="submit" class="secondary" data-glyph="−">Remove selected worktree</button>
     </form>
   </dialog>
   <dialog id="commit-actions-dialog" aria-labelledby="commit-actions-title">
-    <header><h2 id="commit-actions-title">Commit actions</h2><button id="close-commit-actions" class="secondary">Close</button></header>
+    <header><h2 id="commit-actions-title">Commit actions</h2><button id="close-commit-actions" class="secondary" data-glyph="×">Close</button></header>
     <div id="commit-actions-error" class="dialog-error" role="alert" hidden></div>
     <form id="commit-actions-form">
       <p id="commit-action-description"></p>
@@ -174,8 +174,8 @@
       <select id="mainline"></select>
       <p id="mainline-help">Git uses the selected parent to determine which changes to apply or reverse.</p>
       <div class="sync-actions">
-        <button id="commit-action-cherry-pick" type="button">Cherry-pick to current branch</button>
-        <button id="commit-action-revert" type="button" class="secondary">Revert in a new commit</button>
+        <button id="commit-action-cherry-pick" type="button" data-glyph="⊕">Cherry-pick to current branch</button>
+        <button id="commit-action-revert" type="button" class="secondary" data-glyph="↶">Revert in a new commit</button>
       </div>
     </form>
     <form id="create-tag">
@@ -183,30 +183,30 @@
       <input id="tag-name" required placeholder="v1.0.0">
       <label for="tag-message">Annotation</label>
       <input id="tag-message" placeholder="Optional">
-      <button type="submit" class="secondary">Create local tag</button>
+      <button type="submit" class="secondary" data-glyph="◇">Create local tag</button>
     </form>
   </dialog>
   <dialog id="abort-operation-dialog" aria-labelledby="abort-operation-title">
-    <header><h2 id="abort-operation-title">Abort Git operation</h2><button id="close-abort-operation" class="secondary">Close</button></header>
+    <header><h2 id="abort-operation-title">Abort Git operation</h2><button id="close-abort-operation" class="secondary" data-glyph="×">Close</button></header>
     <div id="abort-operation-error" class="dialog-error" role="alert" hidden></div>
     <form id="abort-operation-form">
       <label><input type="checkbox" required> <span id="abort-operation-confirmation">Discard changes made during this operation</span></label>
-      <button id="abort-operation-submit" type="submit" class="secondary">Abort operation</button>
+      <button id="abort-operation-submit" type="submit" class="secondary" data-glyph="⊘">Abort operation</button>
     </form>
   </dialog>
   <dialog id="sync-dialog" aria-labelledby="sync-title">
-    <header><h2 id="sync-title">Sync repository</h2><button id="close-sync" class="secondary">Close</button></header>
+    <header><h2 id="sync-title">Sync repository</h2><button id="close-sync" class="secondary" data-glyph="×">Close</button></header>
     <div id="sync-error" class="dialog-error" role="alert" hidden></div>
     <form id="sync-form">
       <p id="tracking"></p>
       <label for="remote-picker">Remote for fetch or publish</label>
       <select id="remote-picker"></select>
       <div class="sync-actions">
-        <button id="fetch" type="button" class="secondary">Fetch</button>
-        <button id="pull" type="button" class="secondary">Pull fast-forward</button>
-        <button id="merge-upstream" type="button" class="secondary" hidden>Fetch and merge upstream</button>
-        <button id="push" type="button">Push to upstream</button>
-        <button id="publish" type="button">Publish branch</button>
+        <button id="fetch" type="button" class="secondary" data-glyph="⤓">Fetch</button>
+        <button id="pull" type="button" class="secondary" data-glyph="↓">Pull fast-forward</button>
+        <button id="merge-upstream" type="button" class="secondary" hidden data-glyph="⤵">Fetch and merge upstream</button>
+        <button id="push" type="button" data-glyph="↑">Push to upstream</button>
+        <button id="publish" type="button" data-glyph="↥">Publish branch</button>
       </div>
       <p id="sync-status" role="status"></p>
     </form>
@@ -215,36 +215,36 @@
       <input id="remote-name" required placeholder="origin">
       <label for="remote-url">Repository URL or path</label>
       <input id="remote-url" spellcheck="false" required>
-      <button type="submit" class="secondary">Add remote</button>
+      <button type="submit" class="secondary" data-glyph="+">Add remote</button>
     </form>
   </dialog>
   <dialog id="branch-dialog" aria-labelledby="branch-title">
-    <header><h2 id="branch-title">Local branches</h2><button id="close-branches" class="secondary">Close</button></header>
+    <header><h2 id="branch-title">Local branches</h2><button id="close-branches" class="secondary" data-glyph="×">Close</button></header>
     <div id="branch-error" class="dialog-error" role="alert" hidden></div>
     <form id="create-branch">
       <label for="new-branch">New branch name</label>
       <input id="new-branch" required placeholder="feature/review">
-      <button type="submit">Create and switch</button>
+      <button type="submit" data-glyph="+">Create and switch</button>
     </form>
     <form id="merge-branch">
       <label for="merge-target">Branch to merge into <strong id="merge-destination"></strong></label>
       <select id="merge-target" required></select>
       <p id="merge-help">A clean working tree is required.</p>
-      <button id="merge-submit" type="submit" class="secondary">Merge selected branch</button>
+      <button id="merge-submit" type="submit" class="secondary" data-glyph="⤵">Merge selected branch</button>
     </form>
     <form id="rename-branch">
       <label for="renamed-branch">Rename current branch</label>
       <input id="renamed-branch" required>
-      <button type="submit" class="secondary">Rename branch</button>
+      <button type="submit" class="secondary" data-glyph="✎">Rename branch</button>
     </form>
     <form id="rewrite-form">
       <label for="rewrite-count">Interactive rebase · recent commits</label>
       <input id="rewrite-count" type="number" min="1" max="100" value="2" required>
-      <button id="load-rewrite" type="button" class="secondary">Load commits</button>
+      <button id="load-rewrite" type="button" class="secondary" data-glyph="≡">Load commits</button>
       <div id="rewrite-plan" hidden>
         <ol id="rewrite-steps"></ol>
         <label><input id="confirm-rewrite" type="checkbox" required> Rewrite these commits and change their commit IDs</label>
-        <button id="submit-rewrite" type="submit">Start interactive rebase</button>
+        <button id="submit-rewrite" type="submit" data-glyph="⤴">Start interactive rebase</button>
       </div>
     </form>
     <form id="flow-branch-form">
@@ -254,7 +254,7 @@
       <select id="flow-base" required></select>
       <label for="flow-name">Branch suffix</label>
       <input id="flow-name" required>
-      <button type="submit" class="secondary">Create and switch</button>
+      <button type="submit" class="secondary" data-glyph="+">Create and switch</button>
     </form>
     <form id="flow-merge-form" hidden>
       <label for="flow-target">Finish Gitflow branch · primary target</label>
@@ -265,60 +265,60 @@
         <label for="flow-tag">Release tag for the primary merge</label>
         <input id="flow-tag" placeholder="v1.2.0">
       </div>
-      <button type="submit" class="secondary">Review finish plan</button>
+      <button type="submit" class="secondary" data-glyph="≡">Review finish plan</button>
     </form>
     <section id="flow-finish-plan" hidden>
       <h3>Gitflow finish plan</h3>
       <ol id="flow-finish-steps"></ol>
       <p id="flow-finish-hint"></p>
       <div class="sync-actions">
-        <button id="advance-flow-finish">Run next step</button>
-        <button id="cancel-flow-finish" class="secondary">Clear plan</button>
+        <button id="advance-flow-finish" data-glyph="▷">Run next step</button>
+        <button id="cancel-flow-finish" class="secondary" data-glyph="×">Clear plan</button>
       </div>
     </section>
     <form id="delete-branch">
       <label for="delete-branch-name">Merged branch to delete</label>
       <select id="delete-branch-name" required></select>
       <label><input type="checkbox" required> Delete the selected local branch</label>
-      <button type="submit" class="secondary">Delete merged branch</button>
+      <button type="submit" class="secondary" data-glyph="−">Delete merged branch</button>
     </form>
     <form id="abort-merge" hidden>
       <label><input type="checkbox" required> Discard edits made during this merge</label>
-      <button type="submit" class="secondary">Abort merge</button>
+      <button type="submit" class="secondary" data-glyph="⊘">Abort merge</button>
     </form>
   </dialog>
   <dialog id="stash-dialog" aria-labelledby="stash-title">
-    <header><h2 id="stash-title">Stash changes</h2><button id="close-stash" class="secondary">Close</button></header>
+    <header><h2 id="stash-title">Stash changes</h2><button id="close-stash" class="secondary" data-glyph="×">Close</button></header>
     <div id="stash-error" class="dialog-error" role="alert" hidden></div>
     <form id="save-stash">
       <label for="stash-message">Message</label>
       <input id="stash-message" placeholder="Optional description">
       <label><input id="stash-untracked" type="checkbox"> Include untracked files</label>
-      <button id="save-stash-button" type="submit">Save stash</button>
+      <button id="save-stash-button" type="submit" data-glyph="⤓">Save stash</button>
     </form>
     <form id="apply-stash" hidden>
       <label for="stash-picker">Saved stash</label>
       <select id="stash-picker" required></select>
       <p>Restore to a clean working tree. The stash stays available after applying it.</p>
-      <button id="apply-stash-button" type="submit" class="secondary">Apply selected stash</button>
+      <button id="apply-stash-button" type="submit" class="secondary" data-glyph="⤒">Apply selected stash</button>
     </form>
     <p id="stash-status" role="status"></p>
   </dialog>
   <dialog id="resolution-dialog" aria-labelledby="resolution-title">
-    <header><h2 id="resolution-title">Resolve conflict</h2><button id="close-resolution" class="secondary">Close</button></header>
+    <header><h2 id="resolution-title">Resolve conflict</h2><button id="close-resolution" class="secondary" data-glyph="×">Close</button></header>
     <div id="resolution-error" class="dialog-error" role="alert" hidden></div>
     <form id="edit-resolution" hidden>
       <label for="resolution-text">Resolved file contents</label>
       <textarea id="resolution-text" rows="12" spellcheck="false" wrap="off"></textarea>
-      <button type="submit">Save and stage</button>
+      <button type="submit" data-glyph="✓">Save and stage</button>
     </form>
     <form id="resolution-form">
       <p id="resolution-path"></p>
       <p>Mark resolved after editing outside Platypus. Taking a side replaces the contents before staging.</p>
       <div class="sync-actions">
-        <button id="resolve-mark" type="button">Mark resolved</button>
-        <button id="resolve-ours" type="button" class="secondary">Use current branch version</button>
-        <button id="resolve-theirs" type="button" class="secondary">Use incoming branch version</button>
+        <button id="resolve-mark" type="button" data-glyph="✓">Mark resolved</button>
+        <button id="resolve-ours" type="button" class="secondary" data-glyph="←">Use current branch version</button>
+        <button id="resolve-theirs" type="button" class="secondary" data-glyph="→">Use incoming branch version</button>
       </div>
     </form>
   </dialog>

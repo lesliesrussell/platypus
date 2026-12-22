@@ -178,3 +178,39 @@ button.tree-row:hover { background: var(--raised); }
 @media (max-width: 625px) {
   .repository-rail nav { display: flex; }
 }
+
+/* Text names remain available through native tooltips and accessibility. */
+button[data-glyph] {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 31px;
+  height: 31px;
+  padding: 0;
+  font-size: 0;
+  line-height: 1;
+  border-radius: 5px;
+}
+button[data-glyph]::before {
+  content: attr(data-glyph);
+  font: 600 17px/1 -apple-system, BlinkMacSystemFont, "Apple Symbols", sans-serif;
+}
+form > button[data-glyph] { justify-self: start; }
+.repository-rail nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.repository-rail nav button[data-glyph] { font-size: 0; }
+.staging-title { justify-content: space-between; }
+.staging-title button[data-glyph] { padding: 0; }
+.history-pane .detail header button[data-glyph] { padding: 0; }
+button.stage-group[data-glyph] { width: 25px; height: 25px; }
+button.hunk-action[data-glyph], button.line-action[data-glyph] {
+  width: 25px;
+  height: 25px;
+  vertical-align: middle;
+}
+button.stage-group[data-glyph]::before,
+button.hunk-action[data-glyph]::before,
+button.line-action[data-glyph]::before { font-size: 14px; }
