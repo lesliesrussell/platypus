@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-theme="day">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf6ef">
+  <meta name="description" content="Platypus is a desktop Git client for Apple Silicon Macs. Explore its history graph, precise staging, and conflict tools in an interactive demo.">
+  <title>Platypus — A desktop Git client for macOS</title>
+  <link rel="icon" href="assets/platypus.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script src="site.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./"><img src="assets/platypus.png" alt="" width="42" height="42"><span>Platypus</span></a>
+      <nav aria-label="Main navigation">
+        <a href="#playground">Playground</a>
+        <a href="#field-guide">Field guide</a>
+        <a href="#install">Install</a>
+      </nav>
+      <button class="theme-toggle" type="button" aria-label="Switch to dusk palette" title="Switch to dusk palette"><span aria-hidden="true">◐</span></button>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero shell" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span aria-hidden="true"></span> Local-first Git for Apple Silicon</p>
+        <h1 id="hero-title">A clearer view<br>of <em>Git.</em></h1>
+        <p class="intro">Follow a branch, see exactly what’s staged, and open a diff without losing your place. Platypus puts the whole working tree in one macOS window.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="#install">Install with Homebrew <span aria-hidden="true">↗</span></a>
+          <a class="button text-link" href="#playground">Try the playground <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <div class="hero-visual" aria-hidden="true">
+        <div class="visual-grid"></div>
+        <div class="river river-wide"></div>
+        <div class="river river-narrow"></div>
+        <div class="visual-branch"><span>●</span> main</div>
+        <div class="visual-topic"><span>●</span> feature/field-notes</div>
+        <img src="assets/platypus.png" width="256" height="256" alt="" fetchpriority="high">
+        <span class="visual-caption"><span></span> BRANCH EXPLORER</span>
+      </div>
+    </section>
+
+    <section id="playground" class="shell playground section-block" aria-labelledby="playground-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">Interactive playground</p><h2 id="playground-title">Take the scenic route.</h2></div>
+        <p>Try three everyday Git tasks on a sample repository. The playground runs entirely in this page.</p>
+      </div>
+      <div class="workbench">
+        <div class="bench-bar">
+          <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+          <strong>field-notes</strong>
+          <span class="sample-label">Demo repository</span>
+        </div>
+        <div class="scenarios" role="group" aria-label="Choose a demo">
+          <button type="button" data-scene="history" aria-pressed="true"><span aria-hidden="true">⊹</span> Browse history</button>
+          <button type="button" data-scene="stage" aria-pressed="false"><span aria-hidden="true">⇣</span> Stage a line</button>
+          <button type="button" data-scene="conflict" aria-pressed="false"><span aria-hidden="true">⇄</span> Resolve a conflict</button>
+        </div>
+        <div class="bench-grid">
+          <aside class="bench-tree" aria-label="Sample references">
+            <h3>Repository</h3>
+            <p class="tree-heading">Local branches</p>
+            <p class="tree-active"><span>●</span> main</p>
+            <p><span>○</span> feature/field-notes</p>
+            <p class="tree-heading">Tags</p>
+            <p><span>◇</span> v0.1.0</p>
+          </aside>
+          <section class="bench-history" aria-label="Sample commit history">
+            <h3>Commit history</h3>
+            <div class="commit-graph" id="demo-commits">
+              <button type="button" data-commit="0" aria-pressed="true"><span class="node"></span><span>Add trail map notes</span><code>9a73c2e</code></button>
+              <button type="button" data-commit="1" aria-pressed="false"><span class="node fork"></span><span>Document the riverside route</span><code>e42c8a1</code></button>
+              <button type="button" data-commit="2" aria-pressed="false"><span class="node"></span><span>Start the field guide</span><code>54a17bd</code></button>
+            </div>
+          </section>
+          <section class="bench-detail" aria-label="Demo details">
+            <div id="scene-history">
+              <h3>Commit details</h3>
+              <p class="detail-title" id="commit-subject">Add trail map notes</p>
+              <p class="detail-meta" id="commit-meta">9a73c2e · main</p>
+              <pre class="patch" id="commit-patch"><span class="patch-add">+ Add the north loop to the trail notes.</span></pre>
+              <p class="bench-hint">Select a commit to inspect its changes.</p>
+            </div>
+            <div id="scene-stage" hidden>
+              <h3>Working changes</h3>
+              <p class="detail-title">trail-notes.md</p>
+              <fieldset class="diff-options">
+                <legend>Select the lines to stage</legend>
+                <label><input type="checkbox" value="north"> <code>+ Add the north loop.</code></label>
+                <label><input type="checkbox" value="ferry"> <code>+ Note the ferry schedule.</code></label>
+              </fieldset>
+              <button type="button" class="bench-action" id="demo-stage" disabled>Stage selected lines</button>
+              <button type="button" class="bench-link" id="demo-unstage" disabled>Unstage all</button>
+              <p class="bench-hint" id="stage-status" role="status">0 staged · 2 unstaged</p>
+            </div>
+            <div id="scene-conflict" hidden>
+              <h3>Resolve conflict</h3>
+              <label for="demo-resolution" class="detail-title">trail-notes.md</label>
+              <textarea id="demo-resolution" rows="5" spellcheck="false">&lt;&lt;&lt;&lt;&lt;&lt;&lt; main
+Meet at the north trailhead.
+&#61;======
+Meet by the river.
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; feature/field-notes</textarea>
+              <div class="resolution-choices">
+                <button type="button" class="bench-link" data-resolution="current">Use current</button>
+                <button type="button" class="bench-link" data-resolution="incoming">Use incoming</button>
+              </div>
+              <button type="button" class="bench-action" id="save-resolution">Save resolution</button>
+              <p class="bench-hint" id="resolution-status" role="status">Pick a side or edit the result.</p>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+
+    <section id="field-guide" class="field-guide section-block" aria-labelledby="field-title">
+      <div class="shell">
+        <div class="section-heading">
+          <div><p class="eyebrow">Field guide</p><h2 id="field-title">From working tree to history.</h2></div>
+          <p>Four ways to find your bearings when a repository gets busy.</p>
+        </div>
+        <div class="field-grid">
+          <article><span class="field-icon" aria-hidden="true">⊹</span><h3>Follow the graph</h3><p>Browse branches and tags, search commit messages, and trace a file through renames and blame.</p></article>
+          <article><span class="field-icon" aria-hidden="true">⇣</span><h3>Stage with precision</h3><p>Stage whole files, hunks, or individual lines in supported diffs. Stash unfinished work and bring it back with its staged state.</p></article>
+          <article><span class="field-icon" aria-hidden="true">⇄</span><h3>See conflicts coming</h3><p>Compare refs for likely merge conflicts, then edit a resolution in the app. Platypus also checks linked worktrees and tracked upstreams.</p></article>
+          <article><span class="field-icon" aria-hidden="true">⤴</span><h3>Shape a branch</h3><p>Cherry-pick, revert, or run an interactive rebase. Start and finish Gitflow branches while Platypus keeps track of the remaining merges.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="shell install section-block" aria-labelledby="install-title">
+      <div><p class="eyebrow">Installation</p><h2 id="install-title">Find Platypus in Applications.</h2>
+      <p>The published build is available for Apple Silicon Macs through a private Homebrew tap. Use Git credentials with read access to the tap, then run these commands.</p>
+      <a class="text-link" href="https://github.com/lesliesrussell/homebrew-platypus">View the Homebrew tap <span aria-hidden="true">↗</span></a></div>
+      <div class="terminal">
+        <div class="terminal-bar"><span>Homebrew</span><button type="button" id="copy-install">Copy commands</button></div>
+        <pre><code id="install-commands">brew tap lesliesrussell/platypus
+brew trust --cask lesliesrussell/platypus/platypus
+brew install --cask lesliesrussell/platypus/platypus</code></pre>
+        <p id="copy-status" role="status"></p>
+      </div>
+    </section>
+
+    <section class="shell faq section-block" aria-labelledby="faq-title">
+      <div><p class="eyebrow">A few things to know</p><h2 id="faq-title">Before you dive in.</h2></div>
+      <div>
+        <details><summary>Can I work offline?</summary><p>Local history, diffs, staging, and commits work offline. Fetching, pulling, pushing, and cloning a hosted repository need access to its remote.</p></details>
+        <details><summary>How do I use a private repository?</summary><p>Platypus invokes your installed Git. It uses the credential helpers or SSH configuration you already use with that repository.</p></details>
+        <details><summary>Does Platypus support Git LFS?</summary><p>Yes. With the Git LFS executable installed, Platypus can enable it in the repository, track or untrack patterns, check status, and pull objects.</p></details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="shell footer-inner"><a class="brand" href="./"><img src="assets/platypus.png" alt="" width="34" height="34"><span>Platypus</span></a><span>Built with Bun, TypeScript, and Electrobun.</span><a href="#main">Back to top ↑</a></div></footer>
+</body>
+</html>
