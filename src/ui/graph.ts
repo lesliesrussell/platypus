@@ -1,6 +1,7 @@
 import type { Commit } from "../shared";
 
-const colors = ["#4bd8aa", "#829cfc", "#e6b877", "#dc92cd", "#7fcce3"];
+const colors = ["#1f5f63", "#366948", "#824f1d", "#a85438", "#4c6b94"];
+const rowHeight = 44;
 
 export function drawGraph(commits: Commit[]): HTMLCanvasElement[] {
   const lanes: (string | null)[] = [];
@@ -26,7 +27,7 @@ export function drawGraph(commits: Commit[]): HTMLCanvasElement[] {
     const width = 18 + 12 * Math.max(incoming.length, lanes.length, column + 1);
     const canvas = document.createElement("canvas");
     canvas.width = width * scale;
-    canvas.height = 48 * scale;
+    canvas.height = rowHeight * scale;
     canvas.style.width = width + "px";
     canvas.setAttribute("aria-hidden", "true");
     const pen = canvas.getContext("2d");
@@ -43,12 +44,12 @@ export function drawGraph(commits: Commit[]): HTMLCanvasElement[] {
       pen.stroke();
     }
     incoming.forEach((id, lane) => {
-      if (id) line(lane, 0, lane, id === commit.id ? 24 : 48, lane);
+      if (id) line(lane, 0, lane, id === commit.id ? rowHeight / 2 : rowHeight, lane);
     });
-    outgoing.forEach(lane => line(column, 24, lane, 48, lane));
+    outgoing.forEach(lane => line(column, rowHeight / 2, lane, rowHeight, lane));
     pen.fillStyle = colors[column % colors.length];
     pen.beginPath();
-    pen.arc(x(column), 24, 4, 0, Math.PI * 2);
+    pen.arc(x(column), rowHeight / 2, 4, 0, Math.PI * 2);
     pen.fill();
     return canvas;
   });

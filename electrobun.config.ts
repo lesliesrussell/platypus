@@ -8,6 +8,7 @@ export default {
     bun: { entrypoint: "src/main/index.ts" },
     views: { workspace: { entrypoint: "src/ui/index.ts" } },
     copy: {
+      "assets/Platypus.iconset/icon_32x32@2x.png": "views/workspace/app-icon.png",
       "src/ui/index.html": "views/workspace/index.html",
       "src/ui/style.css": "views/workspace/style.css",
     },

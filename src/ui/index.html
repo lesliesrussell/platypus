@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src ws://localhost:* ws://127.0.0.1:*">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ws://localhost:* ws://127.0.0.1:*">
   <title>Platypus</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="toolbar">
-    <div class="identity"><span class="mark" aria-hidden="true">P</span><strong>Platypus</strong></div>
+    <div class="identity"><img src="app-icon.png" width="30" height="30" alt=""><strong>Platypus</strong></div>
     <div class="context"><strong id="repository"></strong><span id="branch"></span></div>
     <select id="branch-picker" aria-label="Switch local branch" hidden></select>
     <select id="worktree-picker" aria-label="Open linked worktree" hidden></select>
@@ -28,14 +28,6 @@
     <div id="conflict-monitor-error" class="dialog-error" role="alert" hidden></div>
     <div id="conflict-monitor-list"></div>
   </dialog>
-  <main id="welcome">
-    <div class="welcome-content">
-      <span class="mark large" aria-hidden="true">P</span>
-      <h1>Open a repository</h1>
-      <p>Review changes, make commits, and explore Git history.</p>
-      <button id="welcome-open">Choose a folder…</button>
-    </div>
-  </main>
   <dialog id="recent-dialog" aria-labelledby="recent-title">
     <header><h2 id="recent-title">Recent repositories</h2><button id="close-recent" class="secondary">Close</button></header>
     <div id="recent-error" class="dialog-error" role="alert" hidden></div>
@@ -53,15 +45,31 @@
       <p id="clone-status" role="status"></p>
     </form>
   </dialog>
-  <main id="workspace" hidden>
-    <aside>
+  <main id="workspace">
+    <aside class="repository-rail" aria-label="Repository navigation">
+      <header class="pane-title">Repository</header>
       <nav aria-label="Repository views">
-        <button id="changes-tab" aria-pressed="true">Changes <span id="count"></span></button>
-        <button id="history-tab" aria-pressed="false">History</button>
         <button id="open-compare">Compare…</button>
         <button id="open-files">Files…</button>
         <button id="show-stashes">Stash…</button>
       </nav>
+      <div id="repository-tree" class="sidebar-content"></div>
+    </aside>
+    <section class="history-pane" aria-label="History">
+      <header class="pane-title">Commit history</header>
+      <form id="history-filter">
+        <label for="history-query" class="visually-hidden">Search commit messages</label>
+        <div><input id="history-query" type="search" placeholder="Search commit messages"><button type="submit" class="secondary">Search</button></div>
+        <label><input id="history-branches" type="checkbox"> Include all local branches</label>
+      </form>
+      <section id="history" class="sidebar-content" aria-label="Commit history"></section>
+    <section id="detail" class="detail" aria-label="Diff" hidden>
+      <header><div><strong id="selection">Diff</strong><small id="selection-meta"></small></div><button id="stage" hidden></button><button id="open-resolution" hidden>Resolve conflict…</button><button id="open-commit-actions" class="secondary" hidden>Commit actions…</button><button id="close-detail" class="secondary" aria-label="Close details">Close</button></header>
+      <pre id="patch" tabindex="0"></pre>
+    </section>
+    </section>
+    <aside class="staging-pane" aria-label="Working changes">
+      <header class="pane-title staging-title"><button id="changes-tab" type="button">Working changes <span id="count"></span></button></header>
       <section id="operation-banner" hidden aria-label="Git operation in progress">
         <strong id="operation-label"></strong>
         <div class="sync-actions">
@@ -71,22 +79,12 @@
         </div>
       </section>
       <section id="changes" class="sidebar-content" aria-label="Changed files"></section>
-      <form id="history-filter" hidden>
-        <label for="history-query">Search commit messages</label>
-        <div><input id="history-query" type="search"><button type="submit" class="secondary">Search</button></div>
-        <label><input id="history-branches" type="checkbox"> Include all local branches</label>
-      </form>
-      <section id="history" class="sidebar-content" aria-label="Commit history" hidden></section>
       <form id="commit-form">
         <label for="message">Commit message</label>
         <textarea id="message" rows="3" placeholder="Summarize your changes" required></textarea>
         <button id="commit" type="submit">Commit staged files</button>
       </form>
     </aside>
-    <section class="detail" aria-label="Diff">
-      <header><div><strong id="selection">Diff</strong><small id="selection-meta"></small></div><button id="stage" hidden></button><button id="open-resolution" hidden>Resolve conflict…</button><button id="open-commit-actions" class="secondary" hidden>Commit actions…</button></header>
-      <pre id="patch" tabindex="0"></pre>
-    </section>
   </main>
   <dialog id="compare-dialog" aria-labelledby="compare-title">
     <header><h2 id="compare-title">Compare with current branch</h2><button id="close-compare" class="secondary">Close</button></header>

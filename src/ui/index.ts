@@ -11,7 +11,7 @@ const notice = element("notice");
 const changesList = element("changes");
 const historyList = element("history");
 const changesTab = element("changes-tab");
-const historyTab = element("history-tab");
+const detail = element("detail");
 const historyFilter = element<HTMLFormElement>("history-filter");
 const historyQuery = element<HTMLInputElement>("history-query");
 const historyBranches = element<HTMLInputElement>("history-branches");
@@ -89,7 +89,6 @@ let busy = false;
 function setBusy(value: boolean) {
   busy = value;
   element<HTMLButtonElement>("open").disabled = value;
-  element<HTMLButtonElement>("welcome-open").disabled = value;
   element<HTMLButtonElement>("refresh").disabled = value;
   element<HTMLButtonElement>("open-clone").disabled = value;
   element<HTMLButtonElement>("open-recent").disabled = value;
@@ -105,9 +104,10 @@ function setBusy(value: boolean) {
     element<HTMLButtonElement>("commit-action-" + action).disabled =
       value || !canMerge() || Boolean(inspected && inspected.parents.length > 1 && !mainline.value);
   }
-  historyQuery.disabled = value;
-  historyBranches.disabled = value;
-  for (const button of historyFilter.querySelectorAll("button")) button.disabled = value;
+  historyQuery.disabled = value || !repo;
+  historyBranches.disabled = value || !repo;
+  for (const button of historyFilter.querySelectorAll("button")) button.disabled = value || !repo;
+  (changesTab as HTMLButtonElement).disabled = value || !repo;
   branchPicker.disabled = value;
   worktreePicker.disabled = value;
   for (const dialog of dialogs.keys()) {
@@ -208,14 +208,14 @@ async function enterRepository(next: Repository) {
   renderFlowFinish(null);
   snapshot = null;
   selected = undefined;
-  filter = {};
+  filter = { allBranches: true };
   historyFilter.reset();
+  historyBranches.checked = true;
   resetHistory();
   setTab(false);
+  detail.hidden = true;
   element("repository").textContent = next.name;
   element("repository").title = next.path;
-  element("welcome").hidden = true;
-  element("workspace").hidden = false;
   element("refresh").hidden = false;
   element("manage-worktrees").hidden = false;
   element("open-sync").hidden = false;
@@ -224,8 +224,9 @@ async function enterRepository(next: Repository) {
 
 async function loadReferences() {
   if (!repo || !snapshot) return;
-  const [{ branches, worktrees, remotes }, plan] = await Promise.all([
+  const [{ branches, worktrees, remotes }, plan, refs] = await Promise.all([
     rpc.request.references({ id: repo.id }), rpc.request.flowFinish({ id: repo.id }),
+    rpc.request.comparisonRefs({ id: repo.id }),
   ]);
   const selectedRemote = remotePicker.value;
   remotePicker.replaceChildren(...remotes.map(remote => new Option(remote, remote)));
@@ -285,17 +286,53 @@ async function loadReferences() {
   }
   removeWorktree.hidden = removeTarget.options.length < 2;
   createWorktree.hidden = !snapshot.head;
+  const tree = element("repository-tree");
+  tree.replaceChildren();
+  function group(title: string, rows: { name: string; run?: () => void; active?: boolean }[]) {
+    if (!rows.length) return;
+    const section = document.createElement("details");
+    section.open = true;
+    const label = document.createElement("summary");
+    label.textContent = title;
+    section.append(label);
+    for (const row of rows) {
+      const item = document.createElement(row.run ? "button" : "div");
+      item.className = "tree-row";
+      item.textContent = row.name;
+      item.title = row.name;
+      if (row.active) item.setAttribute("aria-current", "true");
+      if (row.run) item.onclick = row.run;
+      section.append(item);
+    }
+    tree.append(section);
+  }
+  const localBranches = [...new Set([snapshot.branch, ...branches])].filter(Boolean);
+  group("Local branches", localBranches.map(name => ({
+    name, active: name === snapshot?.branch,
+    run: name === snapshot?.branch || occupied.has(name) ? undefined : () => {
+      branchPicker.value = name;
+      branchPicker.dispatchEvent(new Event("change"));
+    },
+  })));
+  for (const [prefix, label] of [["refs/remotes/", "Remote branches"], ["refs/tags/", "Tags"]] as const) {
+    group(label, refs.filter(ref => ref.ref.startsWith(prefix)).map(ref => ({
+      name: ref.ref.slice(prefix.length),
+      run: () => void openComparison(ref.ref),
+    })));
+  }
+  group("Worktrees", worktrees.map(worktree => ({
+    name: worktree.path.split("/").at(-1) ?? worktree.path,
+    active: worktree.current,
+    run: worktree.current ? undefined : () => {
+      worktreePicker.value = worktree.path;
+      worktreePicker.dispatchEvent(new Event("change"));
+    },
+  })));
 }
 
 function setTab(history: boolean) {
   showingHistory = history;
-  historyList.hidden = !history;
-  historyFilter.hidden = !history;
-  changesList.hidden = history;
-  element("commit-form").hidden = history;
   renderOperation();
-  changesTab.setAttribute("aria-pressed", String(!history));
-  historyTab.setAttribute("aria-pressed", String(history));
 }
 
 function matches(a: Change, b?: Change) {
@@ -311,6 +348,7 @@ function note(label: string) {
 
 function renderChanges(changes: Change[]) {
   changesList.replaceChildren();
+  if (!repo) return;
   for (const staged of [false, true]) {
     const group = changes.filter(change => change.staged === staged);
     const heading = document.createElement("header");
@@ -345,6 +383,8 @@ function renderChanges(changes: Change[]) {
       name.textContent = change.path;
       row.append(tag, name);
       row.onclick = () => void perform(async () => {
+        setTab(false);
+        detail.hidden = false;
         selected = change;
         changesList.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
         row.setAttribute("aria-pressed", "true");
@@ -357,7 +397,8 @@ function renderChanges(changes: Change[]) {
 
 function renderHistory() {
   historyList.replaceChildren();
-  if (!commits.length) historyList.append(note(filter.query ? "No matching commits" : "No commits yet"));
+  if (!commits.length) historyList.append(note(!repo ? "Open a repository to view its history." :
+    filter.query ? "No matching commits" : "No commits yet"));
   const graphs = filter.query ? [] : drawGraph(commits);
   for (const [index, item] of commits.entries()) {
     const row = document.createElement("button");
@@ -368,18 +409,25 @@ function renderHistory() {
     const title = document.createElement("strong");
     title.textContent = item.subject || "(No subject)";
     const metadata = document.createElement("small");
-    metadata.textContent = `${item.id.slice(0, 8)} · ${item.author}`;
+    metadata.textContent = item.author;
     labels.append(title, metadata);
     if (item.refs) {
       const refs = document.createElement("small");
       refs.className = "refs";
-      refs.textContent = item.refs;
+      refs.textContent = item.refs.replace(/^HEAD -> /, "");
       refs.title = item.refs;
-      labels.append(refs);
+      labels.prepend(refs);
     }
     if (graphs[index]) row.append(graphs[index]);
-    row.append(labels);
+    const date = document.createElement("time");
+    date.dateTime = item.date;
+    date.textContent = new Date(item.date).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const hash = document.createElement("code");
+    hash.textContent = item.id.slice(0, 8);
+    row.append(labels, date, hash);
     row.onclick = () => void perform(async () => {
+      setTab(true);
+      detail.hidden = false;
       inspected = item;
       historyList.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
       row.setAttribute("aria-pressed", "true");
@@ -495,6 +543,8 @@ function renderPatch(text: string, selection?: { change: Change; preview: DiffPr
 
 async function showSelection() {
   if (!repo) return;
+  if (!showingHistory && selected?.conflict) detail.hidden = false;
+  if (detail.hidden) return;
   stage.hidden = true;
   resolveButton.hidden = true;
   element("open-commit-actions").hidden = true;
@@ -540,7 +590,7 @@ async function applySnapshot(next: Snapshot) {
     ?? next.changes.find(change => change.path === selected?.path)
     ?? next.changes[0];
   renderChanges(next.changes);
-  if (showingHistory && !commits.length) await loadHistory();
+  if (!commits.length) await loadHistory();
   await showSelection();
   void refreshConflictMonitor();
 }
@@ -609,8 +659,8 @@ function currentSequencedOperation(): SequencedOperation | null {
 
 function renderOperation() {
   const operation = currentSequencedOperation();
-  element("operation-banner").hidden = showingHistory || !operation;
-  element("commit-form").hidden = showingHistory || Boolean(operation);
+  element("operation-banner").hidden = !operation;
+  element("commit-form").hidden = !repo || Boolean(operation);
   if (!operation) return;
   const label = { "cherry-pick": "Cherry-pick", revert: "Revert", rebase: "Rebase" }[operation];
   element("operation-label").textContent = `${label} in progress`;
@@ -629,24 +679,28 @@ async function refresh() {
   await loadReferences();
 }
 
-element("open").onclick = element("welcome-open").onclick = () => void openRepository();
+element("open").onclick = () => void openRepository();
 element("open-recent").onclick = () => void perform(async () => {
   recentDialog.showModal();
   renderRecents(await rpc.request.recents(undefined));
 });
 element("close-recent").onclick = () => recentDialog.close();
 recentDialog.oncancel = event => { if (busy) event.preventDefault(); };
-element("open-compare").onclick = () => void perform(async () => {
+function openComparison(ref?: string) {
+  return perform(async () => {
   if (!repo) return;
   const refs = await rpc.request.comparisonRefs({ id: repo.id });
   compareRef.replaceChildren(new Option("Select a reference…", ""), ...refs.map(ref => new Option(ref.label, ref.ref)));
+  if (ref && refs.some(item => item.ref === ref)) compareRef.value = ref;
   element("compare-result").hidden = true;
   element("merge-preview").hidden = true;
   element("compare-toolbar").hidden = true;
   rebaseForm.hidden = true;
   element("compare-summary").textContent = "";
   compareDialog.showModal();
-});
+  });
+}
+element("open-compare").onclick = () => void openComparison();
 element("close-compare").onclick = () => compareDialog.close();
 compareDialog.oncancel = event => { if (busy) event.preventDefault(); };
 element<HTMLFormElement>("compare-form").onsubmit = event => {
@@ -1339,15 +1393,12 @@ window.addEventListener("keydown", event => {
   }
 });
 changesTab.onclick = () => void perform(async () => {
+  if (!repo) return;
   setTab(false);
+  detail.hidden = false;
   await showSelection();
 });
-historyTab.onclick = () => void perform(async () => {
-  setTab(true);
-  if (!commits.length) await loadHistory();
-  else renderHistory();
-  await showSelection();
-});
+element("close-detail").onclick = () => { detail.hidden = true; };
 function searchHistory() {
   return perform(async () => {
     filter = { query: historyQuery.value.trim(), allBranches: historyBranches.checked };
@@ -1366,6 +1417,11 @@ stage.onclick = () => void perform(async () => {
   await applySnapshot(await rpc.request.stage({ id: repo.id, path: selected.path, staged: selected.staged }));
 });
 message.oninput = () => setBusy(busy);
+element("repository-tree").append(note("No repository open"));
+renderHistory();
+renderChanges([]);
+renderOperation();
+setBusy(false);
 element<HTMLFormElement>("commit-form").onsubmit = event => {
   event.preventDefault();
   if (commitButton.disabled) return;
