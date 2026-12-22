@@ -8,6 +8,10 @@ const patchLimit = 512 * 1024;
 const git = Bun.which("git", { PATH: process.env.PATH + ":/usr/bin:/bin" });
 
 async function run(cwd: string, args: string[], allowed = [0], limit = Infinity, input?: string) {
+  return (await runResult(cwd, args, allowed, limit, input)).stdout;
+}
+
+async function runResult(cwd: string, args: string[], allowed: number[], limit = Infinity, input?: string) {
   if (!git) throw new Error("Git is required. Install the Xcode Command Line Tools to continue.");
   const child = Bun.spawn([git, "--no-pager", ...args], {
     cwd, stdout: "pipe", stderr: "pipe", stdin: input === undefined ? "ignore" : new Blob([input]),
@@ -25,7 +29,7 @@ async function run(cwd: string, args: string[], allowed = [0], limit = Infinity,
   };
   const [stdout, stderr, code] = await Promise.all([output(), new Response(child.stderr).text(), child.exited]);
   if (!allowed.includes(code)) throw new Error(stderr.trim() || stdout.trim() || `Git exited with status ${code}.`);
-  return stdout;
+  return { stdout, code };
 }
 
 const patchOptions = ["--no-ext-diff", "--no-textconv", "--no-color"];
@@ -360,6 +364,29 @@ export class WorkingTree {
     if (!validId(base) || !validId(head) || !file.path) throw new Error("Choose a file from the comparison.");
     return run(this.root, ["--literal-pathspecs", "diff", ...patchOptions, "--find-renames", base, head, "--",
       ...(file.original ? [file.original, file.path] : [file.path])], [0], patchLimit);
+  }
+
+  async mergePreview(head: string, target: string) {
+    if (!validId(head) || !validId(target)) throw new Error("Compare two commits first.");
+    const { stdout, code } = await runResult(this.root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", head, target], [0, 1]);
+    const [tree, ...paths] = stdout.split("\0");
+    if (!validId(tree)) throw new Error("Git did not produce a merge preview.");
+    return { conflicted: code === 1, paths: [...new Set(paths.filter(Boolean))] };
+  }
+
+  async findFiles(head: string, query: string) {
+    if (!validId(head)) throw new Error("Select a commit first.");
+    const files = await run(this.root, ["ls-tree", "-r", "--name-only", "-z", head]);
+    const term = query.toLowerCase();
+    return files.split("\0").filter(path => path && path.toLowerCase().includes(term)).slice(0, 200);
+  }
+
+  fileView(head: string, path: string, mode: "history" | "blame") {
+    if (!validId(head) || !path || path.includes("\0")) throw new Error("Select a file at a commit.");
+    const args = mode === "history"
+      ? ["log", "--follow", "--max-count=200", "--no-show-signature", "--format=%h  %as  %an%n    %s%n", head]
+      : ["blame", "--date=short", head];
+    return run(this.root, ["--literal-pathspecs", ...args, "--", path], [0], patchLimit);
   }
 
   mergeBranch(branch: string) {

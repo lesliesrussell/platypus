@@ -88,6 +88,10 @@ dialog p { margin: 3px 0; color: var(--muted); }
 #compare-form label { grid-column: 1 / -1; }
 #compare-toolbar { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 10px 14px; }
 #compare-summary { margin: 0; }
+#merge-preview { margin: 0 14px 10px; max-height: 22vh; white-space: pre-wrap; }
+#file-dialog { width: min(92vw, 850px); }
+#file-output { padding-inline: 14px; max-height: 37vh; }
+#file-output:empty { display: none; }
 #compare-summary:empty { display: none; }
 #compare-result { display: grid; grid-template-columns: minmax(160px, 26%) minmax(0, 1fr); border-top: 1px solid var(--line); height: min(47vh, 420px); }
 #compare-files { overflow: auto; border-right: 1px solid var(--line); }

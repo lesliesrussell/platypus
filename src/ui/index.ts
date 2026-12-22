@@ -46,6 +46,9 @@ const commitActionsDialog = element<HTMLDialogElement>("commit-actions-dialog");
 const abortOperationDialog = element<HTMLDialogElement>("abort-operation-dialog");
 let operationControl: Exclude<OperationControl, "continue"> = "abort";
 const compareDialog = element<HTMLDialogElement>("compare-dialog");
+const fileDialog = element<HTMLDialogElement>("file-dialog");
+const fileQuery = element<HTMLInputElement>("file-query");
+const filePicker = element<HTMLSelectElement>("file-picker");
 const compareRef = element<HTMLSelectElement>("compare-ref");
 const comparePatch = element<HTMLPreElement>("compare-patch");
 const rebaseForm = element<HTMLFormElement>("rebase-form");
@@ -59,6 +62,7 @@ const dialogs = new Map([
   [recentDialog, element("recent-error")],
   [commitActionsDialog, element("commit-actions-error")], [abortOperationDialog, element("abort-operation-error")],
   [compareDialog, element("compare-error")],
+  [fileDialog, element("file-error")],
 ]);
 
 const rpc = Electroview.defineRPC<AppRPC>({
@@ -86,6 +90,7 @@ function setBusy(value: boolean) {
   element<HTMLButtonElement>("open-recent").disabled = value;
   element<HTMLButtonElement>("open-commit-actions").disabled = value;
   element<HTMLButtonElement>("open-compare").disabled = value || !snapshot?.head;
+  element<HTMLButtonElement>("open-files").disabled = value || !snapshot?.head;
   element<HTMLButtonElement>("open-rebase").disabled = value || !canMerge();
   element<HTMLButtonElement>("continue-operation").disabled = value || Boolean(snapshot?.changes.some(change => change.conflict));
   element<HTMLButtonElement>("open-abort-operation").disabled = value;
@@ -549,6 +554,7 @@ element("open-compare").onclick = () => void perform(async () => {
   const refs = await rpc.request.comparisonRefs({ id: repo.id });
   compareRef.replaceChildren(new Option("Select a reference…", ""), ...refs.map(ref => new Option(ref.label, ref.ref)));
   element("compare-result").hidden = true;
+  element("merge-preview").hidden = true;
   element("compare-toolbar").hidden = true;
   rebaseForm.hidden = true;
   element("compare-summary").textContent = "";
@@ -563,6 +569,7 @@ element<HTMLFormElement>("compare-form").onsubmit = event => {
     const selectedRef = compareRef.selectedOptions[0];
     compared = null;
     element("compare-result").hidden = true;
+    element("merge-preview").hidden = true;
     element("compare-toolbar").hidden = true;
     rebaseForm.hidden = true;
     element("compare-summary").textContent = "";
@@ -571,6 +578,49 @@ element<HTMLFormElement>("compare-form").onsubmit = event => {
     await renderComparison(comparison);
   });
 };
+element("preview-merge").onclick = () => void perform(async () => {
+  if (!repo || !compared) return;
+  const output = element("merge-preview");
+  output.hidden = true;
+  const { conflicted, paths } = await rpc.request.mergePreview({ id: repo.id, head: compared.head, target: compared.target });
+  output.textContent = conflicted
+    ? ["Git predicts conflicts for these committed branch tips.", ...paths].join("\n")
+    : "Git predicts a clean merge for these committed branch tips.";
+  output.hidden = false;
+});
+
+let fileRevision: string | null = null;
+async function findFiles() {
+  if (!repo || !fileRevision) return;
+  element("file-output").textContent = "";
+  const paths = await rpc.request.findFiles({ id: repo.id, head: fileRevision, query: fileQuery.value });
+  filePicker.replaceChildren(...paths.map(path => new Option(path, path)));
+  if (!paths.length) element("file-output").textContent = "No matching tracked files.";
+}
+element("open-files").onclick = () => void perform(async () => {
+  fileRevision = showingHistory ? inspected?.id ?? snapshot?.head ?? null : snapshot?.head ?? null;
+  if (!fileRevision) return;
+  fileQuery.value = "";
+  await findFiles();
+  if (!showingHistory && selected && [...filePicker.options].some(option => option.value === selected?.path)) {
+    filePicker.value = selected.path;
+  }
+  fileDialog.showModal();
+});
+element("close-files").onclick = () => fileDialog.close();
+fileDialog.oncancel = event => { if (busy) event.preventDefault(); };
+element<HTMLFormElement>("file-search").onsubmit = event => {
+  event.preventDefault();
+  void perform(findFiles);
+};
+for (const mode of ["history", "blame"] as const) {
+  element("file-" + mode).onclick = () => void perform(async () => {
+    if (!repo || !fileRevision || !filePicker.value) return;
+    element("file-output").textContent = await rpc.request.fileView({
+      id: repo.id, head: fileRevision, path: filePicker.value, mode,
+    });
+  });
+}
 
 async function renderComparison(comparison: Comparison) {
   if (!repo) return;

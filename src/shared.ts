@@ -58,6 +58,9 @@ export type AppRPC = {
       comparisonRefs: Request<Repo, ComparisonRef[]>;
       compare: Request<Repo & { ref: string }, Comparison>;
       comparisonDiff: Request<Repo & { base: string; head: string; file: Change }, string>;
+      mergePreview: Request<Repo & { head: string; target: string }, { conflicted: boolean; paths: string[] }>;
+      findFiles: Request<Repo & { head: string; query: string }, string[]>;
+      fileView: Request<Repo & { head: string; path: string; mode: "history" | "blame" }, string>;
       mergeBranch: Request<Repo & { branch: string }, Snapshot>;
       abortMerge: Request<Repo, Snapshot>;
       rebase: Request<Repo & { ref: string; branch: string; head: string; target: string }, Snapshot>;

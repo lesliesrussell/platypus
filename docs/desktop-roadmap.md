@@ -43,6 +43,7 @@ Commit actions include cherry-pick, revert, and local tagging. Continue, skip, a
 
 ## Subsequent milestones
 
+- Expand core Git controls with interactive rebase, Git LFS, and a Gitflow workflow. Extend on-demand conflict previews with proactive checks.
 - Qualify the macOS package and its Homebrew installation. The current packaging workflow requires no Apple Developer ID.
 - Validate Windows and Linux support after the macOS workflow is working.
 

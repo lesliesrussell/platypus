@@ -491,3 +491,43 @@ test("skips an empty cherry-pick while preserving the existing commit", async ()
   expect((await tree.status()).operation).toBe("cherry-pick");
   expect(await tree.finishOperation("cherry-pick", "skip")).toEqual(before);
 });
+
+test("previews conflicts between committed tips without changing the checkout or index", async () => {
+  const { root, tree } = await fixture();
+  const path = "file [notes].txt";
+  await Bun.write(join(root, path), "base\n");
+  git(root, "add", "--", path);
+  git(root, "commit", "-m", "Base");
+  const base = (await tree.status()).head!;
+  await tree.createBranch("incoming");
+  await Bun.write(join(root, path), "incoming\n");
+  git(root, "commit", "-am", "Incoming");
+  const incoming = (await tree.status()).head!;
+  await tree.switchBranch("main");
+  await Bun.write(join(root, path), "current\n");
+  git(root, "commit", "-am", "Current");
+  await Bun.write(join(root, path), "local draft\n");
+  const before = await tree.status();
+  expect(await tree.mergePreview(before.head!, incoming)).toEqual({ conflicted: true, paths: [path] });
+  expect(await tree.mergePreview(before.head!, base)).toEqual({ conflicted: false, paths: [] });
+  expect(await tree.status()).toEqual(before);
+  expect(await Bun.file(join(root, path)).text()).toBe("local draft\n");
+});
+
+test("browses a pinned file revision with rename history and blame", async () => {
+  const { root, tree } = await fixture();
+  await Bun.write(join(root, "original.txt"), "first line\n");
+  git(root, "add", "original.txt");
+  git(root, "commit", "-m", "Write original");
+  git(root, "mv", "original.txt", "new [name].txt");
+  git(root, "commit", "-m", "Rename notes");
+  const head = (await tree.status()).head!;
+  await Bun.write(join(root, "new [name].txt"), "draft change\n");
+  expect(await tree.findFiles(head, "[NAME]")).toEqual(["new [name].txt"]);
+  const history = await tree.fileView(head, "new [name].txt", "history");
+  expect(history).toContain("Rename notes");
+  expect(history).toContain("Write original");
+  const blame = await tree.fileView(head, "new [name].txt", "blame");
+  expect(blame).toContain("first line");
+  expect(blame).not.toContain("draft change");
+});

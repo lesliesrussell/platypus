@@ -52,6 +52,7 @@
         <button id="changes-tab" aria-pressed="true">Changes <span id="count"></span></button>
         <button id="history-tab" aria-pressed="false">History</button>
         <button id="open-compare">Compare…</button>
+        <button id="open-files">Files…</button>
         <button id="show-stashes">Stash…</button>
       </nav>
       <section id="operation-banner" hidden aria-label="Git operation in progress">
@@ -90,8 +91,10 @@
     </form>
     <div id="compare-toolbar" hidden>
       <p id="compare-summary" role="status"></p>
+      <button id="preview-merge" class="secondary">Check merge conflicts</button>
       <button id="open-rebase" class="secondary">Rebase onto this reference…</button>
     </div>
+    <pre id="merge-preview" aria-label="Merge preview" role="status" hidden></pre>
     <div id="compare-result" hidden>
       <section id="compare-files" aria-label="Changed files"></section>
       <pre id="compare-patch" aria-label="Comparison diff" tabindex="0"></pre>
@@ -104,6 +107,24 @@
         <button type="submit">Rebase</button>
       </div>
     </form>
+  </dialog>
+  <dialog id="file-dialog" aria-labelledby="file-title">
+    <header><h2 id="file-title">File history and blame</h2><button id="close-files" class="secondary">Close</button></header>
+    <div id="file-error" class="dialog-error" role="alert" hidden></div>
+    <form id="file-search">
+      <label for="file-query">Find a tracked file</label>
+      <input id="file-query" type="search">
+      <button type="submit" class="secondary">Find files</button>
+    </form>
+    <form>
+      <label for="file-picker">File</label>
+      <select id="file-picker"></select>
+      <div class="sync-actions">
+        <button id="file-history" type="button">History</button>
+        <button id="file-blame" type="button" class="secondary">Blame</button>
+      </div>
+    </form>
+    <pre id="file-output" aria-label="File details" tabindex="0"></pre>
   </dialog>
   <dialog id="worktree-dialog" aria-labelledby="worktree-title">
     <header><h2 id="worktree-title">Manage worktrees</h2><button id="close-worktrees" class="secondary">Close</button></header>

@@ -5,8 +5,10 @@ Platypus is a desktop Git client built with Bun, TypeScript, and Electrobun.
 - Open or clone a repository and reopen it from **Recent…**.
 - Review staged and unstaged changes. Stage groups, whole files, or selected hunks and lines in supported text diffs.
 - Browse and search the commit graph, cherry-pick or revert a commit, and create lightweight or annotated tags.
+- Use **Files…** to see a tracked file's history across renames and blame at a selected commit.
 - Create, switch, rename, merge, and delete merged local branches. Compare the current branch with a branch or tag and rebase onto that reference.
 - Resolve conflicts in the text editor, choose a side, or stage a resolution edited outside the app. Continue, skip, or abort a paused cherry-pick, revert, or rebase.
+- Use **Check merge conflicts** in Compare to preview a merge of the two committed branch tips. The preview leaves the index and working tree intact.
 - Save staged and unstaged changes in a stash and reapply them to a clean checkout.
 - Add a remote, fetch, fast-forward pull, push to the upstream, or publish a branch through **Sync…**. When local and upstream histories diverge, you can explicitly fetch and merge. Authentication uses Git's configured credential helpers or SSH setup.
 
