@@ -2,9 +2,11 @@
 
 Platypus is a local-first Git client for Apple Silicon Macs, built with Bun, TypeScript, and Electrobun. It opens directly into a workspace with the repository tree on the left, the commit graph in the center, and working changes and commit controls on the right. Selecting a file or commit opens its diff below the graph. Action buttons use Unicode icons with hover labels and accessible names.
 
+[Explore the Platypus project site](https://lesliesrussell.github.io/platypus/).
+
 ## Install with Homebrew
 
-Use Git credentials with read access to the private tap, then run:
+Install from the [Platypus Homebrew tap](https://github.com/lesliesrussell/homebrew-platypus):
 
 ```sh
 brew tap lesliesrussell/platypus

@@ -1,6 +1,6 @@
 # Homebrew installation
 
-Platypus is packaged for Apple Silicon macOS. The hosted cask and its checksummed app archive are in the private [Platypus Homebrew tap](https://github.com/lesliesrussell/homebrew-platypus). Git must be able to clone that tap using an account with read access.
+Platypus is packaged for Apple Silicon macOS. The hosted cask and its checksummed app archive are in the [Platypus Homebrew tap](https://github.com/lesliesrussell/homebrew-platypus).
 
 ## Install the published build
 

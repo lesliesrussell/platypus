@@ -36,10 +36,10 @@ The workspace palette uses warm paper and timber neutrals, dark ink, canopy gree
 
 Run `just package-homebrew` to create a build in `artifacts/homebrew/`. The packaging script applies a local ad hoc signature to the nested executables and app bundle, then performs a strict signature check before archiving. The [Homebrew guide](homebrew.md) covers the commands to install or reinstall that local cask.
 
-The hosted tap is a separate private Git repository. It stores a versioned app archive and a cask with the archive's SHA-256 checksum. Building from the source checkout updates the local tap only. Verify a hosted update by fetching its cask from a clean tap checkout and checking install and launch on the supported Mac. See the [private hosted tap](https://github.com/lesliesrussell/homebrew-platypus).
+The hosted tap is a separate Git repository. It stores a versioned app archive and a cask with the archive's SHA-256 checksum. Building from the source checkout updates the local tap only. Verify a hosted update by fetching its cask from a clean tap checkout and checking install and launch on the supported Mac. See the [hosted tap](https://github.com/lesliesrussell/homebrew-platypus).
 
 ## Project site
 
 Run `just site` and open <http://127.0.0.1:4173> to preview the GitHub Pages site. The HTML, CSS, and JavaScript in `site/` are served directly. The interactive playground uses sample data and runs in the browser.
 
-To publish, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** and run **Publish site to GitHub Pages** from the Actions tab. The workflow uploads only `site/`. The project uses a private source repository and a private Homebrew tap. Check the repository's Pages eligibility and site visibility before enabling publication.
+To publish, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions** and run **Publish site to GitHub Pages** from the Actions tab. The workflow uploads only `site/`. The published site is available at <https://lesliesrussell.github.io/platypus/>.

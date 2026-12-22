@@ -13,7 +13,7 @@ For keyboard and mouse workflows, see the [desktop user guide](user-guide.md).
 
 ## Distribution
 
-The private hosted Homebrew tap provides the published Apple Silicon build. The source checkout can produce a newer signed development archive and local cask. See the [Homebrew installation guide](homebrew.md).
+The hosted Homebrew tap provides the published Apple Silicon build. The source checkout can produce a newer signed development archive and local cask. See the [Homebrew installation guide](homebrew.md).
 
 ## Remaining validation
 
