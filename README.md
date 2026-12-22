@@ -29,7 +29,19 @@ Use **Open repository…** to select a working tree. Run `just check` for TypeSc
 
 ## Install with Homebrew
 
-On Apple Silicon macOS, build the cask from this checkout and install it with Homebrew:
+On Apple Silicon macOS, use GitHub credentials with read access to the [private Platypus tap](https://github.com/lesliesrussell/homebrew-platypus):
+
+```sh
+brew tap lesliesrussell/platypus
+brew trust --cask lesliesrussell/platypus/platypus
+brew install --cask lesliesrussell/platypus/platypus
+```
+
+Open **Platypus** from Applications. For later versions, run `brew update` and `brew upgrade --cask lesliesrussell/platypus/platypus`.
+
+### Install a development build with Homebrew
+
+To build and install the current source checkout locally:
 
 ```sh
 just setup
